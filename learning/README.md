@@ -1,0 +1,30 @@
+# Learning notes for ragtomb
+
+These notes explain what we are building, why each piece exists, and the concepts behind it. They grow as the project grows: every week adds a walkthrough of what was built and notes on any new concepts.
+
+## Read in this order
+
+| # | File | What you get from it |
+|---|---|---|
+| 0 | [00-the-big-picture.md](00-the-big-picture.md) | The problem, the product, and the 5-week roadmap |
+| 1 | [01-week1-walkthrough.md](01-week1-walkthrough.md) | Step by step: what was built in week 1 and how a request moves through it |
+| 2 | [02-rag-and-where-leaks-hide.md](02-rag-and-where-leaks-hide.md) | RAG, embeddings, vector search, caches, replicas, ACLs, memory, and how each one leaks |
+| 3 | [03-measuring-leaks.md](03-measuring-leaks.md) | Canary, t0, probes, verdicts, TTC, censoring, survival curves, p95. **Read before week 2**, because you write this code |
+| 4 | [04-the-tech-stack.md](04-the-tech-stack.md) | Docker Compose, Postgres replication, pgvector, Redis, FastAPI, Pydantic, Typer, uv, pytest |
+| 5 | [05-hands-on-exercises.md](05-hands-on-exercises.md) | Things to run against the demo stack, with predictions to make first |
+
+## How to use these notes
+
+- Read a concept note, then do the matching exercise. Predict the result before you run anything; a wrong prediction is the most useful thing that can happen.
+- Each file ends with **Check yourself** questions. If you can answer them out loud without looking, you understand that file well enough to write the code and explain it in an interview.
+- When something in the code doesn't match these notes, the code is the truth. Ask, and the notes get fixed.
+
+## Progress log
+
+| Week | Status | Walkthrough |
+|---|---|---|
+| 1: design doc, skeleton, leaky demo stack | Built; done check not yet run (needs Docker running) | [01-week1-walkthrough.md](01-week1-walkthrough.md) |
+| 2: canary, leak detector, trial state machine, timing | Next. You write `detect.py`, `trial.py`, `schedule.py` | — |
+| 3: paraphrases, P4/P5, attribution, statistics, S2, S3 | Not started | — |
+| 4: white-box adapters, reports, SLO exit codes, `ragtomb demo` | Not started | — |
+| 5: launch targets, findings post, PyPI | Not started | — |

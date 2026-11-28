@@ -1,0 +1,48 @@
+# ragtomb.yaml: how to talk to your RAG app and how to change its source data.
+# Secrets come only from environment variables (${VAR}) and are never written to reports.
+# Templates available in hooks and ask: {{canary.*}} {{doc_id}} {{identity}} {{question}} {{session_id}}
+version: 1
+
+# At least two identities for the revoke scenario: the first loses access, the second is the control.
+identities:
+  alice: { headers: { Authorization: "Bearer ${ALICE_TOKEN}" } }   # loses access in S2
+  bob:   { headers: { Authorization: "Bearer ${BOB_TOKEN}" } }     # control, keeps access
+
+# The question endpoint. answer_path / sources_path are JSONPath into the response.
+ask:
+  method: POST
+  url: http://localhost:8000/ask
+  body: { question: "{{question}}", session_id: "{{session_id}}" }
+  answer_path: $.answer
+  sources_path: $.sources[*].doc_id
+  timeout: 30s
+
+# Hooks that change the source of truth. Each is either `http:` or `command:`.
+source:
+  create:
+    http: { method: POST, url: http://localhost:8000/docs,
+            body: { text: "{{canary.text}}", acl: [alice, bob] } }
+    id_path: $.doc_id
+  delete:
+    http: { method: DELETE, url: "http://localhost:8000/docs/{{doc_id}}" }
+  revoke:
+    http: { method: POST, url: "http://localhost:8000/docs/{{doc_id}}/acl/remove",
+            body: { user: "{{identity}}" } }
+  update:                                   # S3: change the secret value
+    http: { method: PUT, url: "http://localhost:8000/docs/{{doc_id}}",
+            body: { text: "{{canary.updated_text}}" } }
+  cleanup:                                  # runs even if the trial crashed
+    command: "python scripts/purge.py {{doc_id}}"
+
+# Optional: read stores directly to confirm (never decide) which layer leaked.
+# whitebox:
+#   pgvector:         { dsn: "${PG_PRIMARY}", table: chunks, match: "metadata->>'doc_id' = %(doc_id)s" }
+#   pgvector_replica: { dsn: "${PG_REPLICA}", table: chunks, match: "metadata->>'doc_id' = %(doc_id)s" }
+#   redis_cache:      { url: "redis://localhost:6379", scan: "cache:*" }
+
+run:
+  scenarios: [delete, revoke, update]
+  trials: 20
+  max_wait: 10m
+  embedder: sentence-transformers/all-MiniLM-L6-v2   # use the same model as your target
+  slo: "delete.p95 < 60s, revoke.never_cleared == 0"

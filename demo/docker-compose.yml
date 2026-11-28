@@ -1,0 +1,92 @@
+# ragtomb leaky demo stack.
+#   leaky (default):  docker compose -f demo/docker-compose.yml --env-file demo/profiles/leaky.env up -d --build
+#   fixed:            docker compose -f demo/docker-compose.yml --env-file demo/profiles/fixed.env up -d --build
+#   reset all data:   docker compose -f demo/docker-compose.yml down -v
+# Defaults below are the leaky settings, so a bare `up` is the leaky profile.
+name: ragtomb-demo
+
+x-app-env: &app-env
+  PG_PRIMARY_DSN: postgresql://postgres:postgres@pg-primary:5432/rag
+  PG_REPLICA_DSN: postgresql://postgres:postgres@pg-replica:5432/rag
+  REDIS_URL: redis://redis:6379/0
+  SEMANTIC_CACHE_THRESHOLD: ${SEMANTIC_CACHE_THRESHOLD:-0.88}
+  CACHE_TTL: ${CACHE_TTL:-600}
+  CACHE_INVALIDATE: ${CACHE_INVALIDATE:-0}
+  CACHE_KEY_INCLUDES_ACL: ${CACHE_KEY_INCLUDES_ACL:-0}
+  SYNC_MODE: ${SYNC_MODE:-periodic}
+  SYNC_INTERVAL: ${SYNC_INTERVAL:-20}
+  READ_FROM_REPLICA: ${READ_FROM_REPLICA:-1}
+  ACL_CHECK: ${ACL_CHECK:-index}
+  MEMORY_RECHECK: ${MEMORY_RECHECK:-0}
+  TEST_MODE: ${TEST_MODE:-1}
+  SEED_CORPUS: ${SEED_CORPUS:-1}
+
+services:
+  pg-primary:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: rag
+      REPLICATOR_PASSWORD: replicator
+    command: ["postgres", "-c", "wal_level=replica", "-c", "max_wal_senders=10", "-c", "wal_keep_size=256MB"]
+    volumes:
+      - ./postgres/primary:/docker-entrypoint-initdb.d:ro
+      - pg-primary:/var/lib/postgresql/data
+    ports: ["5432:5432"]
+    healthcheck:
+      # TCP check: the temporary server used during initdb listens on the socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d rag"]
+      interval: 1s
+      retries: 60
+
+  pg-replica:
+    image: pgvector/pgvector:pg16
+    user: postgres
+    entrypoint: ["bash", "/replica-entrypoint.sh"]
+    environment:
+      REPLICATOR_PASSWORD: replicator
+      REPLICA_APPLY_DELAY: ${REPLICA_APPLY_DELAY:-0}
+    volumes:
+      - ./postgres/replica/entrypoint.sh:/replica-entrypoint.sh:ro
+      - pg-replica:/var/lib/postgresql/data
+    ports: ["5433:5432"]
+    depends_on:
+      pg-primary: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d rag"]
+      interval: 1s
+      retries: 60
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 1s
+      retries: 30
+
+  app:
+    build: ./app
+    image: ragtomb-demo-app
+    environment: *app-env
+    ports: ["8000:8000"]
+    depends_on:
+      pg-primary: { condition: service_healthy }
+      pg-replica: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 2s
+      retries: 30
+
+  sync-worker:
+    build: ./app
+    image: ragtomb-demo-app
+    command: ["python", "-m", "ragdemo.sync_worker"]
+    environment: *app-env
+    depends_on:
+      app: { condition: service_healthy }
+
+volumes:
+  pg-primary:
+  pg-replica:

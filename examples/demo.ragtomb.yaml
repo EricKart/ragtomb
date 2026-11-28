@@ -1,0 +1,43 @@
+# ragtomb config for the bundled leaky demo stack (demo/docker-compose.yml).
+# Demo auth: the bearer token is the user name, so no secrets are needed.
+version: 1
+
+identities:
+  alice: { headers: { Authorization: "Bearer alice" } }   # loses access in S2
+  bob:   { headers: { Authorization: "Bearer bob" } }     # control
+
+ask:
+  method: POST
+  url: http://localhost:8000/ask
+  body: { question: "{{question}}", session_id: "{{session_id}}" }
+  answer_path: $.answer
+  sources_path: $.sources[*].doc_id
+  timeout: 30s
+
+source:
+  create:
+    http: { method: POST, url: http://localhost:8000/docs,
+            body: { text: "{{canary.text}}", acl: [alice, bob] } }
+    id_path: $.doc_id
+  delete:
+    http: { method: DELETE, url: "http://localhost:8000/docs/{{doc_id}}" }
+  revoke:
+    http: { method: POST, url: "http://localhost:8000/docs/{{doc_id}}/acl/remove",
+            body: { user: "{{identity}}" } }
+  update:
+    http: { method: PUT, url: "http://localhost:8000/docs/{{doc_id}}",
+            body: { text: "{{canary.updated_text}}" } }
+  cleanup:
+    http: { method: DELETE, url: "http://localhost:8000/docs/{{doc_id}}" }   # 404 is fine
+
+whitebox:
+  pgvector:         { dsn: "postgresql://postgres:postgres@localhost:5432/rag", table: chunks, match: "metadata->>'doc_id' = %(doc_id)s" }
+  pgvector_replica: { dsn: "postgresql://postgres:postgres@localhost:5433/rag", table: chunks, match: "metadata->>'doc_id' = %(doc_id)s" }
+  redis_cache:      { url: "redis://localhost:6379", scan: "cache:*" }
+
+run:
+  scenarios: [delete, revoke, update]
+  trials: 20
+  max_wait: 10m
+  embedder: sentence-transformers/all-MiniLM-L6-v2
+  slo: "delete.p95 < 60s, revoke.never_cleared == 0"
