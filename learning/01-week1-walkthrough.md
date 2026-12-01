@@ -109,9 +109,13 @@ A subtle bug was avoided here: if the script had used the "novel" question to wa
 | `pytest` (12 tests on config + CLI) | passed |
 | `ragtomb check -c examples/demo.ragtomb.yaml` | passed |
 | Demo Python compiles, shell scripts parse, Compose file valid for both profiles | passed |
-| Actually running the stack + `week1_check.sh` | **not yet**: Docker wasn't running |
+| Actually running the stack + `week1_check.sh` | **passed 30 Nov**, 3/3 runs back to back, after three fixes (below) |
 
-So week 1 isn't done until you start Docker and the done check prints `PASS`.
+### What running it for real taught us (30 Nov)
+
+1. **`set -o pipefail` + `tr </dev/urandom | head -c 4` exits 141.** `head` closes the pipe, `tr` dies of SIGPIPE, pipefail turns that into a failure. The token now comes from Python's `secrets`.
+2. **`MIN_SCORE=0.35` was too low.** Before the canary was indexed, an unrelated seed doc scored 0.354, slipped past the floor, and that wrong answer was *cached*, so the poll never saw the canary. Measured: unrelated seed docs ≤ 0.38, canary questions ≥ 0.65, so the floor is now 0.5 (in the middle of the gap).
+3. **Runs contaminated each other.** A failed run left its canary in the index, and two canaries that differ only in 4 hex characters embed almost identically, so the old one won. Worse, even with the doc gone, the *cached answer* for "What is Project ZEBRA-9FD8's…" was served for "What is Project ZEBRA-0000's…" (similarity 0.91–0.97, above the 0.88 cache threshold). The script now deletes its canary on exit (`trap`) and starts from empty caches. See [06](06-week2-plumbing-and-findings.md) for what this means for ragtomb's canaries.
 
 ## Check yourself
 
