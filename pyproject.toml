@@ -38,3 +38,6 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 110
 target-version = "py312"
+
+[tool.ruff.lint.per-file-ignores]
+"src/ragtomb/cli.py" = ["B008"]  # Typer declares options as call defaults by design
