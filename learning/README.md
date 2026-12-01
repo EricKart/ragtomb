@@ -12,6 +12,7 @@ These notes explain what we are building, why each piece exists, and the concept
 | 3 | [03-measuring-leaks.md](03-measuring-leaks.md) | Canary, t0, probes, verdicts, TTC, censoring, survival curves, p95. **Read before week 2**, because you write this code |
 | 4 | [04-the-tech-stack.md](04-the-tech-stack.md) | Docker Compose, Postgres replication, pgvector, Redis, FastAPI, Pydantic, Typer, uv, pytest |
 | 5 | [05-hands-on-exercises.md](05-hands-on-exercises.md) | Things to run against the demo stack, with predictions to make first |
+| 6 | [06-week2-plumbing-and-findings.md](06-week2-plumbing-and-findings.md) | The canary/hooks/probes/events API you build on, and four measured findings to settle **before** you write `trial.py` |
 
 ## How to use these notes
 
@@ -24,7 +25,7 @@ These notes explain what we are building, why each piece exists, and the concept
 | Week | Status | Walkthrough |
 |---|---|---|
 | 1: design doc, skeleton, leaky demo stack | **Done** 30 Nov: `week1_check.sh` passes 3/3 (after 3 fixes) | [01-week1-walkthrough.md](01-week1-walkthrough.md) |
-| 2: canary, leak detector, trial state machine, timing | Next. You write `detect.py`, `trial.py`, `schedule.py` | — |
+| 2: canary, leak detector, trial state machine, timing | In progress. Plumbing done (AI) + `sync-only` profile; you write `detect.py`, `schedule.py`, `trial.py` | [06-week2-plumbing-and-findings.md](06-week2-plumbing-and-findings.md) |
 | 3: paraphrases, P4/P5, attribution, statistics, S2, S3 | Not started | — |
 | 4: white-box adapters, reports, SLO exit codes, `ragtomb demo` | Not started | — |
 | 5: launch targets, findings post, PyPI | Not started | — |
