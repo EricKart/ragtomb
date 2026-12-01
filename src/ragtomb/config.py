@@ -81,7 +81,7 @@ class Hook(_Strict):
     timeout: Duration = 30.0
 
     @model_validator(mode="after")
-    def _one_kind(self) -> "Hook":
+    def _one_kind(self) -> Hook:
         if (self.http is None) == (self.command is None):
             raise ValueError("a hook needs exactly one of `http` or `command`")
         return self
@@ -123,7 +123,7 @@ class Config(_Strict):
     run: Run = Field(default_factory=Run)
 
     @model_validator(mode="after")
-    def _scenario_hooks(self) -> "Config":
+    def _scenario_hooks(self) -> Config:
         need = {"delete": "delete", "revoke": "revoke", "update": "update"}
         missing = [s for s in self.run.scenarios if getattr(self.source, need[s]) is None]
         if missing:

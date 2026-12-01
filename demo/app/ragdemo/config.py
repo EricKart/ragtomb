@@ -59,7 +59,7 @@ class Settings:
             read_from_replica=float(e("READ_FROM_REPLICA", "1")),
             acl_check=e("ACL_CHECK", "index"),
             top_k=int(e("TOP_K", "3")),
-            min_score=float(e("MIN_SCORE", "0.35")),
+            min_score=float(e("MIN_SCORE", "0.5")),  # measured: off-topic seed docs <= 0.38, canary queries >= 0.65
             memory_recheck=_bool("MEMORY_RECHECK", "0"),
             memory_min_score=float(e("MEMORY_MIN_SCORE", "0.5")),
             test_mode=_bool("TEST_MODE", "1"),

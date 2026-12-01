@@ -23,7 +23,7 @@ These notes explain what we are building, why each piece exists, and the concept
 
 | Week | Status | Walkthrough |
 |---|---|---|
-| 1: design doc, skeleton, leaky demo stack | Built; done check not yet run (needs Docker running) | [01-week1-walkthrough.md](01-week1-walkthrough.md) |
+| 1: design doc, skeleton, leaky demo stack | **Done** 30 Nov: `week1_check.sh` passes 3/3 (after 3 fixes) | [01-week1-walkthrough.md](01-week1-walkthrough.md) |
 | 2: canary, leak detector, trial state machine, timing | Next. You write `detect.py`, `trial.py`, `schedule.py` | — |
 | 3: paraphrases, P4/P5, attribution, statistics, S2, S3 | Not started | — |
 | 4: white-box adapters, reports, SLO exit codes, `ragtomb demo` | Not started | — |

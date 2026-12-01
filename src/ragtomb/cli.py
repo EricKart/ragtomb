@@ -52,7 +52,7 @@ def check(config: Path = typer.Option(Path("ragtomb.yaml"), "-c", "--config")) -
     """Dry-check the config: it parses, env vars resolve (hooks and positive control: week 2)."""
     try:
         c = cfg.load(config)
-    except Exception as e:  # noqa: BLE001 - report any config problem plainly
+    except Exception as e:
         console.print(f"[red]config invalid:[/red] {e}")
         raise typer.Exit(EXIT_BROKEN) from e
     console.print(
