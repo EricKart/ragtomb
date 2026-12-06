@@ -15,6 +15,7 @@ These notes explain what we are building, why each piece exists, and the concept
 | 6 | [06-week2-plumbing-and-findings.md](06-week2-plumbing-and-findings.md) | The canary/hooks/probes/events API you build on, and four measured findings to settle **before** you write `trial.py` |
 | 7 | [07-landscape-and-positioning.md](07-landscape-and-positioning.md) | Who else works on this, what is still unique to ragtomb, how to position it |
 | 8 | [08-the-leak-detector.md](08-the-leak-detector.md) | How `detect.py` decides LEAK/CLEAN/ERROR: normalisation, token regex, number parsing, S3 rule, and the P3 template bug it found |
+| 9 | [09-timing-engine.md](09-timing-engine.md) | The trial state machine, probe schedule, exact TTC rules, how findings 3 and 4 were resolved, and `ragtomb run` |
 | — | [JOURNAL.md](JOURNAL.md) | Dated log of everything we did and decided, and why. Start here to catch up |
 
 ## How to use these notes
