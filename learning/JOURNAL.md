@@ -63,6 +63,13 @@ A new search found more related work than the original 17 repos. Details in [07]
 - PR #3 opened to put week 2 onto `main`.
 - Plan for the week: `detect.py` (Sun–Mon) → settle findings 3 and 4, then `schedule.py` (Tue) → `trial.py` (Wed–Thu) → AI wires `ragtomb run`, and you run 20 trials on `sync-only` (Fri–Sat).
 
+## 6 Dec · PRs merged, `detect.py` written
+
+- PRs #3 and #4 merged as EricKart. `main` now has weeks 1 and 2 and the journal.
+- **You asked the AI to go ahead with the next step**, so the AI wrote `detect.py` (originally reserved for you) with 72 unit tests. Every decision is explained in [08](08-the-leak-detector.md). `schedule.py` and `trial.py` stay yours unless you say otherwise.
+- Decisions: the secret alone counts as a leak (LLMs drop the token), so canary secrets no longer look like years. S3 counts only the *old* secret. ERROR is checked before anything else.
+- **Finding 5:** live, P3 was served by the semantic cache. Several P3 templates were 0.86–0.92 similar to the exact question and only worked because the embedder filter removed them. Without an embedder, P3 would silently test the cache. *Fix:* templates chosen by measurement, naming the unit and not the attribute; all are now < 0.70 even without the filter. Live after the fix: P1 LEAK from `exact_cache`, P3 CLEAN via retrieval. Layer attribution works from outside.
+
 ---
 
 ## Where we are vs the whole project
@@ -71,7 +78,7 @@ A new search found more related work than the original 17 repos. Details in [07]
 |---|---|---|
 | Design doc, demo stack, week 1 check | AI | ✅ done |
 | Config, CLI shell, canary, hooks, probes, events, `check` | AI | ✅ done (~1,070 lines of code, 36 tests) |
-| `detect.py` | you | ⬜ next |
+| `detect.py` | AI (at your request) | ✅ done, 72 tests |
 | `schedule.py`, `trial.py` | you | ⬜ this week |
 | `ragtomb run` wiring | AI | ⬜ after your modules |
 | Paraphrases (P2), P4, P5, attribution, S2 revoke, S3 update | AI + you | ⬜ week 3 |
