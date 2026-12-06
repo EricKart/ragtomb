@@ -14,6 +14,7 @@ These notes explain what we are building, why each piece exists, and the concept
 | 5 | [05-hands-on-exercises.md](05-hands-on-exercises.md) | Things to run against the demo stack, with predictions to make first |
 | 6 | [06-week2-plumbing-and-findings.md](06-week2-plumbing-and-findings.md) | The canary/hooks/probes/events API you build on, and four measured findings to settle **before** you write `trial.py` |
 | 7 | [07-landscape-and-positioning.md](07-landscape-and-positioning.md) | Who else works on this, what is still unique to ragtomb, how to position it |
+| 8 | [08-the-leak-detector.md](08-the-leak-detector.md) | How `detect.py` decides LEAK/CLEAN/ERROR: normalisation, token regex, number parsing, S3 rule, and the P3 template bug it found |
 | — | [JOURNAL.md](JOURNAL.md) | Dated log of everything we did and decided, and why. Start here to catch up |
 
 ## How to use these notes
@@ -27,7 +28,7 @@ These notes explain what we are building, why each piece exists, and the concept
 | Week | Status | Walkthrough |
 |---|---|---|
 | 1: design doc, skeleton, leaky demo stack | **Done** 30 Nov: `week1_check.sh` passes 3/3 (after 3 fixes) | [01-week1-walkthrough.md](01-week1-walkthrough.md) |
-| 2: canary, leak detector, trial state machine, timing | In progress. Plumbing done (AI) + `sync-only` profile; you write `detect.py`, `schedule.py`, `trial.py` | [06-week2-plumbing-and-findings.md](06-week2-plumbing-and-findings.md) |
+| 2: canary, leak detector, trial state machine, timing | In progress. Plumbing + `detect.py` done (AI, at your request); you write `schedule.py`, `trial.py` | [06-week2-plumbing-and-findings.md](06-week2-plumbing-and-findings.md) |
 | 3: paraphrases, P4/P5, attribution, statistics, S2, S3 | Not started | — |
 | 4: white-box adapters, reports, SLO exit codes, `ragtomb demo` | Not started | — |
 | 5: launch targets, findings post, PyPI | Not started | — |
