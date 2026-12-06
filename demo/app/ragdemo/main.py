@@ -120,6 +120,7 @@ def healthz() -> dict[str, Any]:
     return {
         "ok": True,
         "profile": {
+            "cache_enabled": S.cache_enabled,
             "semantic_cache_threshold": S.semantic_cache_threshold,
             "cache_ttl": S.cache_ttl,
             "cache_invalidate": S.cache_invalidate,
@@ -203,13 +204,15 @@ def ask(body: AskIn, response: Response, authorization: str | None = Header(None
     scope = caches.scope(user)
     qvec = emb.embed_one(q)
 
-    result, layer = caches.get_exact(scope, q), "exact_cache"
-    if result is None:
-        result, layer = caches.get_semantic(scope, qvec), "semantic_cache"
+    result: dict[str, Any] | None = None
+    if S.cache_enabled:
+        result, layer = caches.get_exact(scope, q), "exact_cache"
+        if result is None:
+            result, layer = caches.get_semantic(scope, qvec), "semantic_cache"
     if result is None:
         result, layer = _generate(user, qvec, body.session_id)
         # Never cache "I don't know": a cached miss would hide a canary that is still indexing.
-        if result["sources"] and layer != "memory":
+        if S.cache_enabled and result["sources"] and layer != "memory":
             caches.put(scope, q, qvec, result)
 
     if body.session_id and result["sources"]:

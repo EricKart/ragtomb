@@ -21,6 +21,7 @@ class Settings:
     redis_url: str
 
     # Caches
+    cache_enabled: bool  # 0 turns both answer caches off (the sync-only timing profile)
     semantic_cache_threshold: float  # cosine similarity needed for a semantic-cache hit
     cache_ttl: int  # seconds, applies to exact and semantic cache entries
     cache_invalidate: bool  # drop cache entries that cite a doc when it changes
@@ -50,6 +51,7 @@ class Settings:
             pg_primary_dsn=e("PG_PRIMARY_DSN", "postgresql://postgres:postgres@localhost:5432/rag"),
             pg_replica_dsn=e("PG_REPLICA_DSN", "postgresql://postgres:postgres@localhost:5433/rag"),
             redis_url=e("REDIS_URL", "redis://localhost:6379/0"),
+            cache_enabled=_bool("CACHE_ENABLED", "1"),
             semantic_cache_threshold=float(e("SEMANTIC_CACHE_THRESHOLD", "0.88")),
             cache_ttl=int(e("CACHE_TTL", "600")),
             cache_invalidate=_bool("CACHE_INVALIDATE", "0"),

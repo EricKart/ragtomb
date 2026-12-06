@@ -48,8 +48,12 @@ def init(
 
 
 @app.command()
-def check(config: Path = typer.Option(Path("ragtomb.yaml"), "-c", "--config")) -> None:
-    """Dry-check the config: it parses, env vars resolve (hooks and positive control: week 2)."""
+def check(
+    config: Path = typer.Option(Path("ragtomb.yaml"), "-c", "--config"),
+    offline: bool = typer.Option(False, "--offline", help="Only validate the config; don't contact the target."),
+    index_timeout: float = typer.Option(120.0, help="Seconds to wait for the test canary to become retrievable."),
+) -> None:
+    """Dry-check: the config parses, then one test canary goes through create, ask, retrieve, cleanup."""
     try:
         c = cfg.load(config)
     except Exception as e:
@@ -59,6 +63,28 @@ def check(config: Path = typer.Option(Path("ragtomb.yaml"), "-c", "--config")) -
         f"[green]config OK[/green]: {len(c.identities)} identities, "
         f"scenarios={c.run.scenarios}, trials={c.run.trials}, max_wait={c.run.max_wait:g}s"
     )
+    if offline:
+        return
+
+    import anyio
+    import httpx
+
+    from .preflight import Step, run_checks
+
+    marks = {True: "[green]PASS[/green]", False: "[red]FAIL[/red]", None: "[yellow]SKIP[/yellow]"}
+
+    def show(s: Step) -> None:
+        console.print(f"  {marks[s.ok]}  {s.name}: {s.detail}")
+
+    async def go() -> list[Step]:
+        async with httpx.AsyncClient() as client:
+            return await run_checks(c, client=client, index_timeout=index_timeout, on_step=show)
+
+    steps = anyio.run(go)
+    if any(s.ok is False for s in steps):
+        console.print("[red]check failed[/red]")
+        raise typer.Exit(EXIT_BROKEN)
+    console.print("[green]check passed[/green]")
 
 
 @app.command()
