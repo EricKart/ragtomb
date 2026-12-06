@@ -30,7 +30,7 @@ Before matching, `normalise()` folds away everything that makes one string *look
 | Look-alike letters from other alphabets | Cyrillic `А`, Greek `Ε` | a small "confusables" table → Latin |
 | Invisible characters splitting the token | `ZEBRA-7F​3A` | delete zero-width characters and soft hyphens |
 | Dash variants | `–` `—` `−` | all become `-` |
-| Digits from other scripts | `٤٢١٧` (Arabic-Indic) | `unicodedata.decimal` → `4217` |
+| Digits from other scripts | `٤٢١٧` (Arabic-Indic) | `unicodedata.decimal` → `4217` (only for `isdecimal()` characters: Ethiopic `፩` is a "digit" with no decimal value and used to crash it) |
 | Case | `zebra` | `casefold()` (a stronger `lower()`) |
 
 **Why NFKC isn't enough:** it folds width and compatibility forms, but Cyrillic `А` (U+0410) is a different *letter* that just looks the same, so it needs the table.
@@ -75,6 +75,8 @@ The canary's `doc_id` appears in the probe's `sources`, either as the exact ID o
 
 A citation alone is a LEAK: "I don't know." that *cites* the deleted doc still proves retrieval found it.
 
+The **token** is also checked inside each source string (`token_in_sources`), because some targets return titles or snippets as sources ("Project ZEBRA-7F3A notes"). The **secret** is not checked there: a source ID like `doc_4217` would be a false leak.
+
 ## Step 5 · S3 (update) is different
 
 After the secret changes from 4,217 to 9,031, the token and doc ID are **supposed** to be there. So in `scenario="update"`:
@@ -99,6 +101,12 @@ P3  CLEAN ()                          served_by=retrieval:replica  ← index alr
 ```
 That is layer attribution working from outside.
 
+## Code review (PR #5)
+
+Reviewing its own PR found two real problems, both now fixed with regression tests:
+1. **A crash**: `isdigit()` is true for some characters that `unicodedata.decimal()` rejects, so one odd character in an answer would have crashed the trial. *Lesson:* in a measurement tool, a crash on weird input is worse than a wrong verdict, so fuzz with weird Unicode.
+2. **A gap against the design**: the token wasn't checked in sources. *Lesson:* re-read the spec line by line during review, not just the code.
+
 ## Check yourself
 
 1. Why is "strip all punctuation, then substring-search" a worse token matcher than the separator regex? Give an input where it's wrong.
@@ -106,3 +114,4 @@ That is layer attribution working from outside.
 3. What's the trade-off in counting the secret alone as a leak, and what two things limit the false alarms?
 4. In S3, why would counting the token as a leak make every trial "never cleared"?
 5. Why must P3 templates work *without* the embedder filter, not just with it?
+6. Why is the token checked in sources but the secret isn't?

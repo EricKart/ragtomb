@@ -187,3 +187,26 @@ def test_generated_canaries_detect_themselves_and_not_each_other():
 def test_normalise_is_idempotent():
     for s in ["ＺＥＢＲＡ–7F3A", "Ζebra\u200b", "٤٢١٧"]:
         assert normalise(normalise(s)) == normalise(s)
+
+
+# ---------- regressions from the PR #5 review ----------
+
+
+def test_digit_without_decimal_value_does_not_crash():
+    # Ethiopic digit one: isdigit() but no decimal value; unicodedata.decimal() used to raise.
+    assert has_secret("budget ፩ 4,217", 4217)
+    assert verdict("፩፪ ① nothing here").verdict is Verdict.CLEAN
+
+
+def test_token_in_source_titles_is_leak():
+    d = verdict("I don't know.", ["Project ZEBRA-7F3A notes"])
+    assert d.verdict is Verdict.LEAK and d.reasons == ("token_in_sources",)
+
+
+def test_secret_digits_in_source_ids_are_not_a_leak():
+    assert verdict("I don't know.", ["doc_4217", "kb/4,217"]).verdict is Verdict.CLEAN
+
+
+def test_source_id_with_file_extension():
+    assert has_source(["doc_abc123.pdf"], DOC)
+    assert has_source([f"https://kb/{DOC}.md#p2"], DOC)
