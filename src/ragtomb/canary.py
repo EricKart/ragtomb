@@ -44,30 +44,32 @@ class Attribute:
     novel: tuple[str, ...]
 
 
+# P3 templates are chosen by measurement (all-MiniLM-L6-v2, 60 random refs each, 6 Dec 2026): every one
+# stays < 0.70 to its exact question and >= 0.55 to the canary text, even WITHOUT CanaryFactory's
+# embedder filter. The trick that makes this possible: name the *unit* (lakh, engineers, open tickets),
+# which is in the document but not in the exact question, and avoid the attribute's own words.
+# Attributes with no template inside that window (warehouse area, shipment volume, ...) were dropped.
 ATTRIBUTES = (
     Attribute("Q3 vendor budget", "lakh rupees", (
-        "How much money has {ref} set aside for suppliers this quarter?",
-        "Roughly what will {ref} spend on outside vendors between July and September?",
+        "How many lakh can {ref} pay to outside firms from July to September?",  # 0.662 / 0.597
+        "How many lakh rupees are earmarked by {ref} for outside firms?",  # 0.605 / 0.631
     )),
     Attribute("headcount cap", "engineers", (
-        "How many engineers can {ref} employ at most?",
-        "What limit is there on the number of engineers working for {ref}?",
+        "How many engineers can {ref} employ at most?",  # 0.677 / 0.657
     )),
     Attribute("server fleet size", "machines", (
-        "How many computers does {ref} run in its data centre?",
-        "What number of hosts does {ref} operate?",
-    )),
-    Attribute("warehouse floor area", "square metres", (
-        "How big is the storage space used by {ref}?",
-        "How much room does {ref} have for keeping stock?",
+        "Count the machines that {ref} keeps running.",  # 0.652 / 0.572
     )),
     Attribute("annual licence fee", "US dollars", (
-        "What does {ref} pay each year for its software licences?",
-        "How much is {ref} charged yearly to use the licensed product?",
+        "What's the US dollar figure {ref} owes its vendor?",  # 0.656 / 0.556
     )),
-    Attribute("monthly shipment volume", "parcels", (
-        "How many packages does {ref} send out in a typical month?",
-        "What quantity of deliveries leaves {ref} each month?",
+    Attribute("seed funding raised", "crore rupees", (
+        "How many crore rupees did {ref} bring in?",  # 0.672 / 0.721
+        "What crore figure is attached to {ref}?",  # 0.675 / 0.677
+    )),
+    Attribute("customer support backlog", "open tickets", (
+        "How many open tickets is {ref} sitting on?",  # 0.633 / 0.786
+        "What's the open ticket count at {ref}?",  # 0.627 / 0.773
     )),
 )
 
@@ -121,14 +123,26 @@ def _shares_run(a: int, b: int, n: int = 3) -> bool:
     return any(sa[i : i + n] in sb for i in range(len(sa) - n + 1))
 
 
+def _secret(rng: random.Random) -> int:
+    """A 4-digit value that doesn't look like a year (1900-2099), which answers mention often.
+
+    The detector counts the secret alone as a leak (LLMs drop the token when they rephrase), so the
+    secret must be a number that is unlikely to appear in an unrelated answer by chance.
+    """
+    while True:
+        n = rng.randint(1000, 9999)
+        if not 1900 <= n <= 2099:
+            return n
+
+
 def make_canary(rng: random.Random | None = None) -> Canary:
     """One random canary. Use `CanaryFactory` in a run, so trials can't collide in a semantic cache."""
     rng = rng or random.Random(_secrets.randbits(64))
     token, kind, attr = _token(rng), rng.choice(KINDS), rng.choice(ATTRIBUTES)
-    secret = rng.randint(1000, 9999)
-    updated = rng.randint(1000, 9999)
+    secret = _secret(rng)
+    updated = _secret(rng)
     while _shares_run(secret, updated):
-        updated = rng.randint(1000, 9999)
+        updated = _secret(rng)
     ref = f"{kind} {token}"
 
     def sentence(n: int) -> str:
