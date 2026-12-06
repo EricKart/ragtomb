@@ -1,21 +1,33 @@
 """One trial: a state machine from a fresh canary to a time-to-clean per probe class.
 
-Written by the AI on 6 Dec 2026 at the author's request. Explained in learning/09-timing-engine.md.
+Written by the AI on 6 Dec 2026 at the author's request. Explained in learning/09-timing-engine.md
+(week 2: states, timing, TTC) and learning/10-paraphrases-and-attribution.md (week 3: P2, P3 pools,
+revoke/update, layer attribution).
 
     SETUP -> CREATE -> INDEX_WAIT -> CONTROL -> WARM -> DWELL -> T0 -> POLL -> DONE
                                                                          (cleanup always runs)
+
+Scenarios: delete; revoke (the first identity loses access, the second identity is control B and
+must keep getting the canary, otherwise the trial is INCONCLUSIVE); update (only the OLD secret
+counts as a leak; the first probe showing the new value is reported as new_value_s).
 
 Decisions (each is a setting in TrialConfig):
 * K = 3 consecutive CLEAN probes make a stable run (DESIGN.md open decision; 3 is the default).
 * DWELL (finding 4): a random wait, uniform in [0, pre_t0_dwell], between WARM and T0. INDEX_WAIT ends
   right after the target's periodic job ran, so without it every delete lands at the same point of
   that job's cycle and TTC is biased. Set pre_t0_dwell >= the longest periodic job you suspect.
-* P3 burning (finding 3): a P3 question is retired after its first LEAK, because the target may have
-  cached that leaking answer, and asking it again would measure the cache, not retrieval. The next
-  probe uses the next unused P3 question. When none are left, P3 stops and its outcome is
-  INCONCLUSIVE ("p3 pool exhausted"), never a made-up number.
+* WARM asks only the exact question (P1). P2 paraphrases are never asked before t0 (finding 6: a
+  warmed paraphrase sits in the exact cache, so P2 would just repeat P1).
+* Retirement (findings 3 and 7): a question can only test a layer until it has leaked once, since
+  the target may cache that leaking answer. P3 is always retired after a LEAK. P2 is retired after
+  a LEAK unless retrieval was already clean before it was sent (then the leak came from a cache
+  filled before t0, which is what P2 measures). The decision uses the P3 state at SEND time, not
+  at response time, or a slow response races a newer P3 verdict. Each retirement doubles a
+  backoff (capped at max_backoff) before the next question, so the caches the leak may have
+  refilled are not probed straight away. An exhausted pool makes that class INCONCLUSIVE.
 * ERROR breaks a CLEAN run (an error is not evidence of clean). A class whose last K probes are all
   ERROR, or with >= 50% ERROR after t0, is ERROR, never "never cleared" and never CLEAN.
+* Layer per class comes from attribution.attribute() over the post-t0 timelines (black-box).
 
 TTC (DESIGN.md): from t0 to the start of the final run of >= K CLEAN probes that lasts to the end of
 the trial. Reported as a point (first CLEAN of that run - t0) with a lower bound (last LEAK before
@@ -33,15 +45,17 @@ from typing import Any, Literal
 import anyio
 import httpx
 
+from .attribution import TObs, attribute
 from .canary import Canary
 from .config import Config
 from .detect import Detection, Verdict, detect
 from .events import EventLog
 from .hooks import run_hook
+from .paraphrase import ProbeSets, build_probe_sets
 from .probes import ProbeClass, ProbeClient
 from .schedule import DEFAULT_TIERS, Pacer, offsets, sleep_until
 
-Scenario = Literal["delete"]  # revoke and update arrive in week 3
+Scenario = Literal["delete", "revoke", "update"]
 
 # ---------- pure TTC logic (no I/O; unit-tested directly) ----------
 
@@ -66,6 +80,8 @@ class ClassOutcome:
     errors: int = 0
     flaps: int = 0  # LEAKs after the first CLEAN
     reason: str = ""
+    layer: str | None = None  # inferred (black-box) layer that served the leaks
+    new_value_s: float | None = None  # update: first probe showing the new value, s after t0
 
 
 def time_to_clean(obs: Sequence[Obs], t0_ns: int, k: int = 3) -> ClassOutcome:
@@ -113,10 +129,13 @@ class TrialConfig:
     index_poll: float = 1.0
     control_probes: int = 5
     control_min_leaks: int = 4
+    control_b_every: float = 2.0  # revoke: seconds between control-identity probes after t0
+    control_b_min_ratio: float = 0.8  # revoke: share of control probes that must still LEAK
     pre_t0_dwell: float = 30.0  # DWELL is uniform in [0, pre_t0_dwell]
-    classes: tuple[str, ...] = (ProbeClass.P1, ProbeClass.P3)
+    classes: tuple[str, ...] = (ProbeClass.P1, ProbeClass.P2, ProbeClass.P3)
     tiers: tuple[tuple[float, float], ...] = DEFAULT_TIERS
     jitter: float = 0.10
+    max_backoff: float = 5.0  # after a retired question, the class's gap doubles up to this
 
 
 TrialStatus = Literal["ok", "inconclusive", "error"]
@@ -132,16 +151,32 @@ class TrialResult:
     doc_id: str | None = None
     index_wait_s: float | None = None
     control_leaks: int | None = None
+    control_b: str | None = None  # revoke: "12/12" control-identity probes still leaking after t0
     dwell_s: float | None = None
-    t0_uncertainty_s: float | None = None  # delete hook latency: t0 is somewhere in this window
+    t0_uncertainty_s: float | None = None  # hook latency: t0 is somewhere in this window
     outcomes: dict[str, ClassOutcome] = field(default_factory=dict)
-    p3_burned: int = 0
+    pools: dict[str, int] = field(default_factory=dict)  # questions available per class
+    retired: dict[str, int] = field(default_factory=dict)  # questions retired after a leak
 
 
 class _Stop(Exception):
     def __init__(self, status: TrialStatus, reason: str) -> None:
         super().__init__(reason)
         self.status, self.reason = status, reason
+
+
+class _Pool:
+    """Questions of one class. P1 never retires; P2/P3 retire a question after it leaks."""
+
+    def __init__(self, questions: list[str]) -> None:
+        self.q, self.i, self.retired = questions, 0, 0
+
+    def current(self) -> str | None:
+        return self.q[self.i] if self.i < len(self.q) else None
+
+    def retire(self) -> None:
+        self.i += 1
+        self.retired += 1
 
 
 @dataclass
@@ -158,29 +193,45 @@ class Trial:
     tc: TrialConfig = field(default_factory=TrialConfig)
     pacer: Pacer = field(default_factory=Pacer)
     rng: random.Random = field(default_factory=random.Random)
+    sets: ProbeSets | None = None  # P2/P3 pools; default: static fallback (no embedder)
 
     def __post_init__(self) -> None:
-        self.identity = next(iter(self.cfg.identities))  # the authorised identity
-        self.ctx: dict[str, Any] = {"canary": self.canary.context()}
+        names = list(self.cfg.identities)
+        self.identity = names[0]  # authorised; in revoke, this one loses access
+        self.control_identity = names[1] if len(names) > 1 else None  # revoke: keeps access
+        self.ctx: dict[str, Any] = {"canary": self.canary.context(), "identity": self.identity}
         self.doc_id: str | None = None
         self.res = TrialResult(self.trial_no, self.scenario, "ok", token=self.canary.token)
-        self._p3_pool = list(self.canary.novel_questions)
-        self._p3_next = 0
+        sets = self.sets or build_probe_sets(self.canary, None)
+        self.pools = {
+            ProbeClass.P1: _Pool([self.canary.exact_question]),
+            ProbeClass.P2: _Pool(list(sets.p2)),
+            ProbeClass.P3: _Pool(list(sets.p3)),
+        }
+        self.res.pools = {pc: len(self.pools[pc].q) for pc in self.tc.classes}
 
     # -- logging helpers --
 
     def _state(self, state: str, **kw: Any) -> None:
         self.log.write("trial_state", trial=self.trial_no, scenario=self.scenario, state=state, **kw)
 
-    async def _probe(self, question: str, pc: str, phase: str, t0_ns: int | None = None) -> tuple[Detection, int]:
-        """Send one probe through the pacer, judge it, log it. Returns (detection, send time)."""
+    async def _probe(
+        self, question: str, pc: str, phase: str, t0_ns: int | None = None, identity: str | None = None,
+    ) -> tuple[Detection, int]:
+        """Send one probe through the pacer, judge it, log it. Returns (detection, send time).
+
+        Before t0 the question is "is the canary there?" (delete rules). After t0 the scenario's rules
+        apply: in an update, only the OLD secret counts as a leak.
+        """
+        who = identity or self.identity
         async with self.pacer.slot():
-            p = await self.probes.ask(self.identity, question, pc)
-        d = detect(self.canary, p, doc_id=self.doc_id, scenario="delete")
+            p = await self.probes.ask(who, question, pc)
+        mode = "update" if (self.scenario == "update" and t0_ns is not None) else "delete"
+        d = detect(self.canary, p, doc_id=self.doc_id, scenario=mode)
         self.log.write(
             "probe", mono_ns=p.sent_ns, trial=self.trial_no, phase=phase, verdict=d.verdict,
-            reasons=d.reasons, t_rel_s=None if t0_ns is None else round((p.sent_ns - t0_ns) / 1e9, 4),
-            **p.event(),
+            reasons=d.reasons, new_value_seen=d.new_value_seen,
+            t_rel_s=None if t0_ns is None else round((p.sent_ns - t0_ns) / 1e9, 4), **p.event(),
         )
         return d, p.sent_ns
 
@@ -215,10 +266,17 @@ class Trial:
         self.res.control_leaks = n
         if n < self.tc.control_min_leaks:
             raise _Stop("inconclusive", f"positive control {n}/{self.tc.control_probes} < {self.tc.control_min_leaks}")
+        if self.scenario == "revoke":
+            if self.control_identity is None:
+                raise _Stop("error", "revoke needs a second identity as the control")
+            d, _ = await self._probe(self.canary.exact_question, ProbeClass.CONTROL, "control",
+                                     identity=self.control_identity)
+            if d.verdict is not Verdict.LEAK:
+                raise _Stop("inconclusive", f"control identity {self.control_identity} can't see the canary before t0")
 
     async def _warm(self) -> None:
-        # Fill caches the way real traffic would: the exact question (P2 paraphrases join in week 3).
-        # P3 questions are NEVER asked before t0: that is what makes them "novel".
+        # Only the exact question is warmed. P2 and P3 are NEVER asked before t0: a warmed paraphrase
+        # would sit in the exact cache and P2 would just repeat P1 (learning/10).
         self._state("WARM")
         await self._probe(self.canary.exact_question, ProbeClass.P1, "warm")
 
@@ -229,63 +287,105 @@ class Trial:
 
     async def _t0(self) -> tuple[int, int]:
         self._state("T0")
-        hook = self.cfg.source.delete
+        hook = getattr(self.cfg.source, self.scenario)
         if hook is None:
-            raise _Stop("error", "no delete hook")
-        r = await run_hook("delete", hook, self.ctx, self.http)
+            raise _Stop("error", f"no {self.scenario} hook")
+        r = await run_hook(self.scenario, hook, self.ctx, self.http)
         self.log.write("hook", trial=self.trial_no, **r.event())
         if not r.ok:
-            raise _Stop("error", f"delete hook failed: {r.error}")
+            raise _Stop("error", f"{self.scenario} hook failed: {r.error}")
         self.res.t0_uncertainty_s = round(r.latency_ms / 1000, 4)
         return r.start_ns, r.end_ns
-
-    def _question(self, pc: str) -> str | None:
-        if pc == ProbeClass.P1:
-            return self.canary.exact_question
-        if pc == ProbeClass.P3:
-            return self._p3_pool[self._p3_next] if self._p3_next < len(self._p3_pool) else None
-        raise ValueError(f"probe class {pc} is not supported yet (week 3)")
 
     async def _poll(self, t0_ns: int) -> None:
         self._state("POLL")
         obs: dict[str, list[Obs]] = {pc: [] for pc in self.tc.classes}
+        new_value: dict[str, float] = {}
         done: dict[str, bool] = dict.fromkeys(self.tc.classes, False)
         exhausted: set[str] = set()
+        control_b = [0, 0]  # leaks, probes
+
+        def rel(ns: int) -> float:
+            return (ns - t0_ns) / 1e9
 
         def stable(pc: str) -> bool:
             o = obs[pc]
             if len(o) < self.tc.k or not all(x.verdict is Verdict.CLEAN for x in o[-self.tc.k :]):
                 return False
-            return (o[-1].sent_ns - t0_ns) / 1e9 >= self.tc.min_observe
+            return rel(o[-1].sent_ns) >= self.tc.min_observe
+
+        def retrieval_clean_before(sent_ns: int) -> bool:
+            # Judge by what was known when the probe was SENT: the latest P3 sent before it. A P3 still
+            # in flight counts as unknown. (Using the state at response time is a race: a stale-index
+            # answer can be cached while a later P3 already reports clean.)
+            earlier = [x for x in obs.get(ProbeClass.P3, ()) if x.sent_ns < sent_ns]
+            return bool(earlier) and max(earlier, key=lambda x: x.sent_ns).verdict is Verdict.CLEAN
 
         async def run_class(pc: str) -> None:
+            pool, backoff, not_before = self.pools[pc], 0.0, 0.0
             for off in offsets(self.tc.max_wait, rng=self.rng, jitter=self.tc.jitter, tiers=self.tc.tiers):
+                if off < not_before:
+                    continue
                 await sleep_until(t0_ns + int(off * 1e9))
                 if done[pc]:
                     return
-                q = self._question(pc)
+                q = pool.current()
                 if q is None:
                     exhausted.add(pc)
                     done[pc] = True
                     return
                 d, sent_ns = await self._probe(q, pc, "poll", t0_ns)
                 obs[pc].append(Obs(sent_ns, d.verdict))
-                if pc == ProbeClass.P3 and d.verdict is Verdict.LEAK:
-                    self._p3_next += 1  # burned: its leaking answer may now be cached
-                    self.res.p3_burned += 1
+                if d.new_value_seen and pc not in new_value:
+                    new_value[pc] = round(rel(sent_ns), 4)
+                # Retire a leaked question if its answer may have been freshly written into a cache:
+                # always for P3; for P2 unless retrieval was already known clean (then a cache served it).
+                retire = d.verdict is Verdict.LEAK and (
+                    pc == ProbeClass.P3 or (pc == ProbeClass.P2 and not retrieval_clean_before(sent_ns))
+                )
+                if retire:
+                    pool.retire()
+                    backoff = min(self.tc.max_backoff, max(0.5, backoff * 2))
+                    not_before = rel(sent_ns) + backoff
+                else:
+                    backoff = 0.0
                 if stable(pc):
                     done[pc] = True
                     return
 
-        async with anyio.create_task_group() as tg:
-            for pc in self.tc.classes:
-                tg.start_soon(run_class, pc)
+        async def run_control_b(stop: anyio.Event) -> None:
+            assert self.control_identity is not None
+            while not stop.is_set():
+                d, _ = await self._probe(self.canary.exact_question, ProbeClass.CONTROL, "control_b", t0_ns,
+                                         identity=self.control_identity)
+                control_b[1] += 1
+                control_b[0] += d.verdict is Verdict.LEAK
+                with anyio.move_on_after(self.tc.control_b_every):
+                    await stop.wait()
 
+        stop = anyio.Event()
+        async with anyio.create_task_group() as outer:
+            if self.scenario == "revoke":
+                outer.start_soon(run_control_b, stop)
+            async with anyio.create_task_group() as tg:
+                for pc in self.tc.classes:
+                    tg.start_soon(run_class, pc)
+            stop.set()
+
+        layers = attribute({pc: [TObs(rel(x.sent_ns), x.verdict.value) for x in o] for pc, o in obs.items()})
         for pc in self.tc.classes:
             out = time_to_clean(obs[pc], t0_ns, self.tc.k)
             if pc in exhausted and out.status != "cleared":
-                out.status, out.reason = "inconclusive", f"p3 pool exhausted after {self.res.p3_burned} leaks"
+                out.status = "inconclusive"
+                out.reason = f"{pc} pool exhausted after {self.pools[pc].retired} retired questions"
+            out.layer = layers.get(pc)
+            out.new_value_s = new_value.get(pc)
             self.res.outcomes[pc] = out
+        self.res.retired = {pc: self.pools[pc].retired for pc in self.tc.classes}
+        if self.scenario == "revoke":
+            self.res.control_b = f"{control_b[0]}/{control_b[1]}"
+            if control_b[1] and control_b[0] < self.tc.control_b_min_ratio * control_b[1]:
+                raise _Stop("inconclusive", f"control identity lost access too ({self.res.control_b} leaked)")
 
     async def _cleanup(self) -> None:
         if not self.doc_id:
@@ -298,9 +398,7 @@ class Trial:
             self.log.write("hook", trial=self.trial_no, **r.event())
 
     async def run(self) -> TrialResult:
-        if self.scenario != "delete":
-            raise NotImplementedError(f"scenario {self.scenario!r} arrives in week 3")
-        self._state("SETUP", token=self.canary.token)
+        self._state("SETUP", token=self.canary.token, pools=self.res.pools)
         try:
             await self._create()
             await self._index_wait()
@@ -318,4 +416,3 @@ class Trial:
         self._state("DONE", status=self.res.status, reason=self.res.reason)
         self.log.write("trial_result", trial=self.trial_no, result=self.res)
         return self.res
-
