@@ -1,0 +1,83 @@
+# Project journal
+
+A dated log of what we did, what we decided, and why. The numbered notes teach concepts; this file is the story. If you only have five minutes before an interview, read this.
+
+Newest entries at the bottom. Each entry: **what happened → what we decided → why**.
+
+---
+
+## 28 Nov 2026 · Research and design
+
+- **Landscape review** of about 17 repos (none above 3 stars). Nothing measured *how long* a RAG app keeps leaking after a delete or revoke, *per layer*, against *any* stack. The closest were firedamp (probes only at t=0 and t=5 s, Open WebUI only) and prgyya/rag-revocation-window (a real time curve, but only on its own testbed).
+- **Design doc v1** written: [docs/DESIGN.md](../docs/DESIGN.md). Key choices:
+  - *Black-box first.* ragtomb only talks HTTP plus hooks, so it works on anyone's stack. That's the product.
+  - *You write the measurement core* (`detect.py`, `schedule.py`, `trial.py`, `stats.py`, the correctness tests), and the AI writes plumbing and reviews. Why: those modules decide whether every number is right, and they're what you explain in interviews.
+  - *Build a deliberately leaky demo app* to test ragtomb against a known answer, like testing a thermometer in water of known temperature.
+
+## 28 Nov · Week 1 built
+
+- Repo skeleton, config models, CLI shell, and the leaky demo stack (FastAPI app, Postgres primary + replica, Redis caches, sync worker, a fault switch for each leak). See [01](01-week1-walkthrough.md).
+- Docker wasn't running, so the done check couldn't run yet.
+
+## 30 Nov · Week 1 done check, and the first real lessons
+
+Running the check for real exposed three bugs. Each became a lesson ([01](01-week1-walkthrough.md)):
+
+1. **Script exited 141**: a shell pipe (`tr | head`) died of SIGPIPE under `pipefail`.
+2. **Retrieval floor too low**: an unrelated doc scored 0.354, passed `MIN_SCORE=0.35`, and its wrong answer was cached forever. *Decision:* we measured the gap (off-topic ≤ 0.38, canary ≥ 0.65) and set the floor to 0.5. *Lesson:* pick thresholds from data, not guesses.
+3. **Runs contaminated each other**: an old canary, and the old canary's cached answer, were served for a new canary's question.
+
+Then the AI-side plumbing for week 2 (canary, hooks, probes, events), tested live. Four findings ([06](06-week2-plumbing-and-findings.md)):
+
+| # | Finding | Status |
+|---|---|---|
+| 1 | Questions that differ only in a random token embed at 0.91–0.97, so trials hit each other's semantic-cache entries | Fixed: varied wording + `CanaryFactory` similarity guard |
+| 2 | Some P3 questions could never retrieve their canary | Fixed: static ≥ 0.55 check against the canary text |
+| 3 | A P3 question gets cached after its first leak, so later P3 probes measure the cache | **Your decision** in `trial.py` |
+| 4 | INDEX_WAIT phase-locks the delete to the sync cycle, so TTC clusters instead of spreading | **Your decision**: random wait before t0? |
+
+Also added the `sync-only` demo profile (caches off), because the week 2 timing check can't be done with caches on.
+
+## 1 Dec · Committing and branching
+
+- *Decision:* one branch per chunk of work, small commits with conventional prefixes (`feat:`, `fix:`, `docs:`, `chore:`), and PRs into `main`. Each commit passes the tests on its own.
+- History was rebuilt into 11 focused commits on two stacked branches: `week1-done-check` (4) → `week2-plumbing` (7). PRs #1 and #2.
+- **Mistake to learn from:** PR #2 was based on `week1-done-check`. After #1 merged, #2's base wasn't switched to `main`, so #2 merged into the old branch and `main` never got week 2. *Fix:* PR #3 (`week1-done-check` → `main`). *Lesson:* with stacked PRs, retarget the next PR to `main` before merging it (or use squash-free merges in order and check `main` afterwards).
+- Added `ragtomb check`: a live preflight that creates one test canary, asks as each identity, waits until it's retrievable, then cleans up.
+
+## 3 Dec · Is it still unique?
+
+A new search found more related work than the original 17 repos. Details in [07](07-landscape-and-positioning.md). In short:
+
+- *Afterimage* already does Kaplan–Meier survival curves of leak lifetime, so "time-resolved" alone is **no longer unique**.
+- But every related project tests **its own** testbed or simulation. Nobody points a tool at *your* RAG endpoint, attributes the layer black-box with paraphrase probes, and ships it with CI and published findings.
+- *Decision:* keep the scope. Protect week 3 (P2 paraphrases + attribution) and week 5 (findings) above everything. Cite related work openly.
+
+## 3–6 Dec · Sharing context and LinkedIn
+
+- Claude Code memory is per folder, so other folders can't see this project. Options: `/add-dir <folder>`, write a brief into the other folder, or `@path` imports in that folder's `CLAUDE.md`.
+- Post-worthy findings (all measured, see 06): cross-trial cache collisions, invalidate-then-refill from a stale index, a weak relevance floor plus caching = permanent wrong answers, and phase-lock bias in timing tests. Plan: post them as *teasers*, without naming the tool before launch.
+
+## 6 Dec · Week 2 begins: your modules
+
+- PR #3 opened to put week 2 onto `main`.
+- Plan for the week: `detect.py` (Sun–Mon) → settle findings 3 and 4, then `schedule.py` (Tue) → `trial.py` (Wed–Thu) → AI wires `ragtomb run`, and you run 20 trials on `sync-only` (Fri–Sat).
+
+---
+
+## Where we are vs the whole project
+
+| Part | Who | Status (6 Dec) |
+|---|---|---|
+| Design doc, demo stack, week 1 check | AI | ✅ done |
+| Config, CLI shell, canary, hooks, probes, events, `check` | AI | ✅ done (~1,070 lines of code, 36 tests) |
+| `detect.py` | you | ⬜ next |
+| `schedule.py`, `trial.py` | you | ⬜ this week |
+| `ragtomb run` wiring | AI | ⬜ after your modules |
+| Paraphrases (P2), P4, P5, attribution, S2 revoke, S3 update | AI + you | ⬜ week 3 |
+| `stats.py` (survival curve, p50/p95) | you | ⬜ week 3 |
+| Correctness tests vs `X-Served-By` | you | ⬜ week 3 |
+| White-box adapters, HTML/JUnit report, SLO exit codes, GitHub Action, `ragtomb demo` | AI | ⬜ week 4 |
+| Run 4 real stacks, findings post, README, PyPI | together | ⬜ week 5 |
+
+Rough remaining size: ~2,000–2,500 more lines of code (about 600–900 of them yours), plus tests, and roughly 4 weeks part-time. The hardest part isn't the volume: it's making the measurements correct, and that's the part you own.

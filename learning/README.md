@@ -13,6 +13,8 @@ These notes explain what we are building, why each piece exists, and the concept
 | 4 | [04-the-tech-stack.md](04-the-tech-stack.md) | Docker Compose, Postgres replication, pgvector, Redis, FastAPI, Pydantic, Typer, uv, pytest |
 | 5 | [05-hands-on-exercises.md](05-hands-on-exercises.md) | Things to run against the demo stack, with predictions to make first |
 | 6 | [06-week2-plumbing-and-findings.md](06-week2-plumbing-and-findings.md) | The canary/hooks/probes/events API you build on, and four measured findings to settle **before** you write `trial.py` |
+| 7 | [07-landscape-and-positioning.md](07-landscape-and-positioning.md) | Who else works on this, what is still unique to ragtomb, how to position it |
+| — | [JOURNAL.md](JOURNAL.md) | Dated log of everything we did and decided, and why. Start here to catch up |
 
 ## How to use these notes
 
