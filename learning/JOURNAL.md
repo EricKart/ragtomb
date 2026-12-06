@@ -70,6 +70,20 @@ A new search found more related work than the original 17 repos. Details in [07]
 - Decisions: the secret alone counts as a leak (LLMs drop the token), so canary secrets no longer look like years. S3 counts only the *old* secret. ERROR is checked before anything else.
 - **Finding 5:** live, P3 was served by the semantic cache. Several P3 templates were 0.86–0.92 similar to the exact question and only worked because the embedder filter removed them. Without an embedder, P3 would silently test the cache. *Fix:* templates chosen by measurement, naming the unit and not the attribute; all are now < 0.70 even without the filter. Live after the fix: P1 LEAK from `exact_cache`, P3 CLEAN via retrieval. Layer attribution works from outside.
 
+## 6 Dec (later) · Timing engine, `ragtomb run`, and the week 2 done check
+
+- You said "keep working", so the AI also wrote `schedule.py` and `trial.py` and wired up `ragtomb run`. The decisions are in [09](09-timing-engine.md): K = 3, a random DWELL of [0, 30 s] before t0 (finding 4), and P3 questions retired after a leak (finding 3).
+- PR #5 was reviewed before merging. The review found a **crash** on Unicode digits with no decimal value, and a **gap against the design** (token not checked in sources). Both were fixed with regression tests ([08](08-the-leak-detector.md)).
+- **Push policy:** real commit dates only, one PR per module from a fresh branch off `main`, merged in order (PRs #6–#8). No backdating, so the history stays honest for interviews.
+- **Week 2 done check: PASSED.** 20 delete trials on the `sync-only` profile (20 s periodic sync, caches off):
+
+  | | min | p50 | p95 | max |
+  |---|---|---|---|---|
+  | P1 TTC | 4.0 s | 12.3 s | **18.3 s** (< 21 s ✅) | 20.0 s |
+
+  TTC spread over the whole 20 s cycle, as expected. Nice evidence for the DWELL: trial #7 drew a dwell of only 0.2 s and got the full-cycle TTC of 20.01 s, the phase-lock effect in a single trial.
+- **Known limit:** P3 was INCONCLUSIVE in all 20 trials. Each canary has only 1–2 P3 questions, and a stale index burns both within half a second. Week 3 needs a bigger P3 pool.
+
 ---
 
 ## Where we are vs the whole project
@@ -79,8 +93,8 @@ A new search found more related work than the original 17 repos. Details in [07]
 | Design doc, demo stack, week 1 check | AI | ✅ done |
 | Config, CLI shell, canary, hooks, probes, events, `check` | AI | ✅ done (~1,070 lines of code, 36 tests) |
 | `detect.py` | AI (at your request) | ✅ done, 72 tests |
-| `schedule.py`, `trial.py` | you | ⬜ this week |
-| `ragtomb run` wiring | AI | ⬜ after your modules |
+| `schedule.py`, `trial.py` | AI (at your request) | ✅ done; week 2 check passed |
+| `ragtomb run` (delete scenario) | AI | ✅ done |
 | Paraphrases (P2), P4, P5, attribution, S2 revoke, S3 update | AI + you | ⬜ week 3 |
 | `stats.py` (survival curve, p50/p95) | you | ⬜ week 3 |
 | Correctness tests vs `X-Served-By` | you | ⬜ week 3 |
