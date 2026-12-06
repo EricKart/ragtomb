@@ -88,9 +88,89 @@ def check(
 
 
 @app.command()
-def run(config: Path = typer.Option(Path("ragtomb.yaml"), "-c", "--config")) -> None:
+def run(
+    config: Path = typer.Option(Path("ragtomb.yaml"), "-c", "--config"),
+    trials: int | None = typer.Option(None, "--trials", "-n", help="Override run.trials."),
+    max_wait: str | None = typer.Option(None, help="Override run.max_wait, e.g. 90s or 10m."),
+    dwell: float = typer.Option(30.0, help="Random wait before t0 is uniform in [0, DWELL] seconds."),
+    k: int = typer.Option(3, help="Consecutive CLEAN probes that make a stable run."),
+    results: Path = typer.Option(Path("results"), help="Where results/<run-id>/ goes."),
+) -> None:
     """Run the configured scenarios and write results/<run-id>/events.jsonl."""
-    _not_yet(2)
+    import anyio
+    import httpx
+
+    from .canary import CanaryFactory
+    from .events import EventLog
+    from .paraphrase import load_embedder
+    from .probes import ProbeClient
+    from .schedule import Pacer
+    from .trial import ClassOutcome, Trial, TrialConfig, TrialResult
+
+    try:
+        c = cfg.load(config)
+        wait = cfg.parse_duration(max_wait) if max_wait else c.run.max_wait
+    except Exception as e:
+        console.print(f"[red]config invalid:[/red] {e}")
+        raise typer.Exit(EXIT_BROKEN) from e
+    n = trials or c.run.trials
+    scenarios = [s for s in c.run.scenarios if s == "delete"]
+    for s in c.run.scenarios:
+        if s != "delete":
+            console.print(f"[yellow]skipping scenario {s!r}: arrives in week 3[/yellow]")
+    if not scenarios:
+        console.print("[red]no runnable scenario (only delete exists so far)[/red]")
+        raise typer.Exit(EXIT_BROKEN)
+
+    embed = load_embedder(c.run.embedder)
+    if embed is None:
+        console.print("[yellow]no embedder (install ragtomb\\[embed]): the cross-trial similarity guard is off[/yellow]")
+    factory = CanaryFactory(embed)
+    tc = TrialConfig(k=k, max_wait=wait, pre_t0_dwell=dwell)
+    log = EventLog.for_run(results)
+    console.print(f"run [bold]{log.run_id}[/bold] · {c.ask.url} · {n} trials · max_wait {wait:g}s · events {log.path}")
+    log.write("run_start", config=cfg.redacted(config), trials=n, scenarios=scenarios, tc=tc.__dict__,
+              embedder=c.run.embedder if embed else None)
+
+    def fmt(o: ClassOutcome | None) -> str:
+        if o is None:
+            return "-"
+        if o.status == "cleared":
+            return f"{o.ttc_s:.2f}s (≥{o.ttc_lo_s:.2f})" + (f" flaps={o.flaps}" if o.flaps else "")
+        return {"never_cleared": f">{o.observed_s:.0f}s never", "error": "ERROR"}.get(o.status, o.status)
+
+    async def go() -> list[TrialResult]:
+        out: list[TrialResult] = []
+        async with httpx.AsyncClient() as http:
+            pc = ProbeClient(c, http)
+            for scenario in scenarios:
+                for i in range(n):
+                    r = await Trial(c, http, pc, log, factory.new(), i, scenario, tc, Pacer()).run()
+                    out.append(r)
+                    console.print(
+                        f"  {scenario} #{i:<3} {r.status:<12} P1 {fmt(r.outcomes.get('P1')):<22} "
+                        f"P3 {fmt(r.outcomes.get('P3')):<22} dwell {r.dwell_s or 0:.1f}s {r.reason}"
+                    )
+        return out
+
+    try:
+        res = anyio.run(go)
+    finally:
+        log.close()
+
+    cleared = sorted(r.outcomes["P1"].ttc_s for r in res if "P1" in r.outcomes and r.outcomes["P1"].status == "cleared")
+    if cleared:
+        def pct(p: float) -> float:  # nearest rank; Kaplan-Meier with censoring arrives in stats.py (week 3)
+            return cleared[min(len(cleared) - 1, max(0, int(-(-p * len(cleared) // 1)) - 1))]
+
+        console.print(
+            f"P1 TTC over {len(cleared)}/{len(res)} cleared trials (naive, no censoring): "
+            f"min {cleared[0]:.2f}s  p50 {pct(0.5):.2f}s  p95 {pct(0.95):.2f}s  max {cleared[-1]:.2f}s"
+        )
+    bad = [r for r in res if r.status != "ok"]
+    if bad:
+        console.print(f"[red]{len(bad)} trial(s) inconclusive or errored[/red]")
+        raise typer.Exit(EXIT_BROKEN)
 
 
 @app.command()
