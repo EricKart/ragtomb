@@ -16,6 +16,7 @@ These notes explain what we are building, why each piece exists, and the concept
 | 7 | [07-landscape-and-positioning.md](07-landscape-and-positioning.md) | Who else works on this, what is still unique to ragtomb, how to position it |
 | 8 | [08-the-leak-detector.md](08-the-leak-detector.md) | How `detect.py` decides LEAK/CLEAN/ERROR: normalisation, token regex, number parsing, S3 rule, and the P3 template bug it found |
 | 9 | [09-timing-engine.md](09-timing-engine.md) | The trial state machine, probe schedule, exact TTC rules, how findings 3 and 4 were resolved, and `ragtomb run` |
+| ★ | [ragtomb-handbook.html](ragtomb-handbook.html) | **Start here.** One page: the whole project, architecture, every module and test, findings, results, how to use and test it yourself, what is left |
 | 10 | [10-paraphrases-and-attribution.md](10-paraphrases-and-attribution.md) | P2/P3 question pools, when to retire a question, black-box layer attribution, revoke and update |
 | — | [JOURNAL.md](JOURNAL.md) | Dated log of everything we did and decided, and why. Start here to catch up |
 

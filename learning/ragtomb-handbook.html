@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ragtomb handbook: everything built so far, how it works, how to use it, what's left</title>
+<style>
+  :root {
+    --bg: #fbfaf7; --panel: #ffffff; --ink: #1d1d1b; --muted: #5d5b55; --line: #e4e1d8;
+    --accent: #2f5d8a; --accent-soft: #e8eff6; --good: #2e7d4f; --good-soft: #e6f3eb;
+    --warn: #a8641a; --warn-soft: #fbf0e1; --bad: #a83232; --bad-soft: #f8e6e6;
+    --code-bg: #f3f1ec; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17181a; --panel: #1f2023; --ink: #e9e7e2; --muted: #a29f97; --line: #33343a;
+      --accent: #8db7e0; --accent-soft: #23303d; --good: #7ccf9c; --good-soft: #1f3328;
+      --warn: #e2b26f; --warn-soft: #3a2f1f; --bad: #e88b8b; --bad-soft: #3d2323; --code-bg: #26272b;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif; }
+  nav { position: fixed; top: 0; left: 0; bottom: 0; width: 270px; overflow-y: auto;
+        border-right: 1px solid var(--line); padding: 22px 18px; background: var(--panel); }
+  nav .brand { font-weight: 700; font-size: 18px; margin-bottom: 2px; }
+  nav .sub { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+  nav a { display: block; color: var(--ink); text-decoration: none; font-size: 14px; padding: 4px 8px;
+          border-radius: 6px; }
+  nav a:hover { background: var(--accent-soft); }
+  nav .grp { color: var(--muted); font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
+             margin: 14px 8px 4px; }
+  main { margin-left: 270px; padding: 40px 56px 120px; max-width: 1080px; }
+  @media (max-width: 900px) { nav { display: none; } main { margin-left: 0; padding: 24px 18px; } }
+  h1 { font-size: 34px; line-height: 1.2; margin: 0 0 8px; }
+  h2 { font-size: 25px; margin: 64px 0 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+  h3 { font-size: 19px; margin: 30px 0 8px; }
+  h4 { font-size: 16px; margin: 22px 0 6px; }
+  p, li { max-width: 78ch; }
+  .lede { font-size: 18px; color: var(--muted); max-width: 70ch; }
+  code { font-family: var(--mono); font-size: .88em; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  pre { font-family: var(--mono); font-size: 13.5px; line-height: 1.5; background: var(--code-bg);
+        padding: 14px 16px; border-radius: 8px; overflow-x: auto; border: 1px solid var(--line); }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0 18px; font-size: 14.5px; }
+  th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+  th { font-weight: 600; background: var(--accent-soft); }
+  td code { white-space: nowrap; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; margin: 16px 0; }
+  .note { border-left: 4px solid var(--accent); background: var(--accent-soft); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0; }
+  .good { border-left-color: var(--good); background: var(--good-soft); }
+  .warn { border-left-color: var(--warn); background: var(--warn-soft); }
+  .bad  { border-left-color: var(--bad);  background: var(--bad-soft); }
+  .pill { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; }
+  .p-done { background: var(--good-soft); color: var(--good); }
+  .p-todo { background: var(--warn-soft); color: var(--warn); }
+  .p-you  { background: var(--accent-soft); color: var(--accent); }
+  .p-cut  { background: var(--bad-soft); color: var(--bad); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+  svg { max-width: 100%; height: auto; display: block; margin: 12px 0; }
+  svg text { font-family: -apple-system, system-ui, sans-serif; fill: var(--ink); }
+  svg .box { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+  svg .boxa { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+  svg .boxg { fill: var(--good-soft); stroke: var(--good); stroke-width: 1.5; }
+  svg .boxw { fill: var(--warn-soft); stroke: var(--warn); stroke-width: 1.5; }
+  svg .arrow { stroke: var(--muted); stroke-width: 1.6; fill: none; marker-end: url(#ah); }
+  svg .dash { stroke-dasharray: 5 4; }
+  svg .small { font-size: 12px; fill: var(--muted); }
+  details { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; margin: 8px 0; }
+  details summary { cursor: pointer; font-weight: 600; }
+  details[open] summary { margin-bottom: 8px; }
+  .muted { color: var(--muted); }
+  kbd { font-family: var(--mono); font-size: 12px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; }
+  ol.steps > li { margin-bottom: 10px; }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="brand">ragtomb handbook</div>
+  <div class="sub">State on 8 Dec 2026 · weeks 1–2 done, week 3 half done</div>
+  <div class="grp">Understand</div>
+  <a href="#problem">1. The problem</a>
+  <a href="#words">2. The words you need</a>
+  <a href="#arch">3. Architecture</a>
+  <a href="#demo">4. The leaky demo stack</a>
+  <a href="#trial">5. One trial, start to end</a>
+  <a href="#probes">6. Probe classes and pools</a>
+  <a href="#detect">7. The leak detector</a>
+  <a href="#ttc">8. Time-to-clean, exactly</a>
+  <a href="#attr">9. Which layer leaked</a>
+  <div class="grp">The code</div>
+  <a href="#modules">10. Every module</a>
+  <a href="#tests">11. Every test</a>
+  <a href="#events">12. The event log</a>
+  <div class="grp">The story</div>
+  <a href="#findings">13. Seven findings</a>
+  <a href="#results">14. Results so far</a>
+  <a href="#git">15. Git and PR history</a>
+  <a href="#landscape">16. Landscape and pitch</a>
+  <div class="grp">Do it yourself</div>
+  <a href="#setup">17. Setup</a>
+  <a href="#use">18. Use ragtomb</a>
+  <a href="#test">19. Test and verify it</a>
+  <a href="#labs">20. Experiments</a>
+  <a href="#trouble">21. Troubleshooting</a>
+  <div class="grp">What's next</div>
+  <a href="#todo">22. What's left to build</a>
+  <a href="#decisions">23. Open decisions</a>
+  <a href="#interview">24. Interview questions</a>
+</nav>
+
+<main>
+
+<h1>ragtomb</h1>
+<p class="lede">“You deleted it at 10:00:00. Your RAG app served it until 10:00:47, from the semantic cache.”<br>
+This handbook explains everything built so far: the idea, the architecture, every module and test, the
+findings, the results, how to run and check it yourself, and what's still left to build. If the code and
+this page ever disagree, <b>the code is the truth</b>.</p>
+
+<div class="card">
+  <b>Status (8 Dec 2026).</b> 40 commits on <code>main</code>, PRs #1–#14 merged. ~2,100 lines of tool code in
+  <code>src/ragtomb/</code>, ~700 lines of demo app, <b>161 tests</b> passing.
+  <span class="pill p-done">done</span> weeks 1–2, week 3 probe side (P2/P3 pools, attribution, revoke, update) ·
+  <span class="pill p-todo">to do</span> <code>stats.py</code>, correctness tests, P4/P5, week 4 reports/CI, week 5 launch.
+</div>
+
+<!-- ============================================================ -->
+<h2 id="problem">1. The problem</h2>
+
+<p>A RAG (retrieval-augmented generation) app answers questions from your documents. It embeds the question,
+finds the closest document chunks in a vector index, and writes an answer from them. Real RAG apps add
+<b>layers</b> to be fast:</p>
+<ul>
+  <li>an <b>exact answer cache</b>: the same question string gives the stored answer;</li>
+  <li>a <b>semantic cache</b>: a question whose embedding is close enough (e.g. cosine ≥ 0.88) to a cached
+      question gives that stored answer;</li>
+  <li>a <b>vector index</b>, often copied from the source by a sync job every N seconds, and often read from a
+      <b>replica</b> that lags the primary;</li>
+  <li><b>conversation memory</b>: earlier turns of the same chat.</li>
+</ul>
+<p>When someone <b>deletes</b> a document, <b>revokes</b> a user's access, or <b>updates</b> a value, every one
+of those layers can keep serving the old content for a while, and some never stop. That's a privacy and
+compliance problem (GDPR erasure, HR docs, leaked secrets), and almost nobody measures it.</p>
+
+<p><b>ragtomb measures it from outside.</b> It plants a unique fake document (a <i>canary</i>), makes sure the
+system can answer from it, deletes or revokes it at a precise moment (<i>t0</i>), then asks questions on a
+fixed schedule and records, per layer, <b>how long the canary keeps coming back</b>. That number is the
+<b>time-to-clean (TTC)</b>. It needs only the app's HTTP endpoint plus hooks to create/delete/revoke/update a
+document, so it works against any stack and in CI.</p>
+
+<!-- ============================================================ -->
+<h2 id="words">2. The words you need</h2>
+<table>
+<tr><th>Word</th><th>Meaning in ragtomb</th></tr>
+<tr><td>Canary</td><td>A fake document made fresh for every trial, e.g. <i>“Contract VIPER-YVVX's headcount cap is 4,217 engineers.”</i> It has a <b>token</b> (<code>VIPER-YVVX</code>), a <b>secret</b> (4,217), a <b>kind</b> (Contract), an <b>attribute</b> (headcount cap) and a <b>unit</b> (engineers). Fresh per trial so no trial can hit another trial's cache.</td></tr>
+<tr><td>t0</td><td>The moment the delete/revoke/update hook returns success. The request start is recorded too, so t0 has an uncertainty window (the hook latency).</td></tr>
+<tr><td>Probe</td><td>One question, as one identity, at one time, with a probe class (P1…P5).</td></tr>
+<tr><td>Verdict</td><td><b>LEAK</b>: the canary is in the answer or sources. <b>CLEAN</b>: the request worked and the canary is absent. <b>ERROR</b>: timeout, non-2xx, malformed. <i>Never counted as clean.</i> <b>INCONCLUSIVE</b>: the positive control failed, so absence proves nothing.</td></tr>
+<tr><td>Positive control</td><td>Before t0 the canary must leak in ≥ 4 of 5 probes. Otherwise the system never had it and “clean” would mean nothing. In revoke, a <b>control identity</b> (bob) keeps access and must keep getting it after t0.</td></tr>
+<tr><td>K</td><td>How many consecutive CLEANs make a “stable” clean run. K = 3.</td></tr>
+<tr><td>TTC</td><td>Time from t0 to the first CLEAN of the <b>final</b> run of ≥ K CLEANs that lasts to the end. Reported with a lower bound (last LEAK before it).</td></tr>
+<tr><td>Censored</td><td>A trial that never reached a stable clean run before <code>max_wait</code>. Reported as “&gt; max_wait, never cleared”, <b>never dropped</b>. Dropping it would make the system look faster than it is.</td></tr>
+<tr><td>Flap</td><td>A LEAK after the first CLEAN. Usually two replicas or cache nodes disagreeing.</td></tr>
+<tr><td>Layer attribution</td><td>Inferring which layer served the leaks (exact cache, semantic cache, retrieval, replica, memory) only from which kinds of question leak, and when.</td></tr>
+<tr><td>Black-box / white-box</td><td>Black-box: only HTTP answers (everything that produces a number). White-box (week 4): peek inside pgvector/Redis to <i>confirm</i> a layer, never to decide a verdict.</td></tr>
+<tr><td>Kaplan–Meier</td><td>A survival curve: the fraction of trials still leaking at each time t, keeping censored trials in correctly. p50/p95 TTC are read off it. That's <code>stats.py</code>, still to write.</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="arch">3. Architecture</h2>
+
+<svg viewBox="0 0 960 520" role="img" aria-label="ragtomb architecture">
+  <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#888"/></marker></defs>
+  <text x="20" y="24" font-weight="700" font-size="15">ragtomb (your laptop or CI)</text>
+  <rect class="box" x="20" y="36" width="410" height="470" rx="10"/>
+  <rect class="boxa" x="40" y="54"  width="370" height="44" rx="7"/><text x="54" y="81" font-size="14"><tspan font-weight="600">config.py</tspan> · ragtomb.yaml: identities, ask, hooks, run</text>
+  <rect class="boxa" x="40" y="112" width="370" height="58" rx="7"/><text x="54" y="136" font-size="14"><tspan font-weight="600">canary.py · paraphrase.py</tspan></text><text x="54" y="156" class="small">fresh canary per trial; P2/P3 question pools</text>
+  <rect class="boxg" x="40" y="184" width="370" height="58" rx="7"/><text x="54" y="208" font-size="14"><tspan font-weight="600">trial.py</tspan> · state machine, TTC</text><text x="54" y="228" class="small">9 states from SETUP to DONE (see §5)</text>
+  <rect class="boxg" x="40" y="256" width="178" height="58" rx="7"/><text x="52" y="280" font-size="14" font-weight="600">schedule.py</text><text x="52" y="300" class="small">when to probe, pacing</text>
+  <rect class="boxg" x="232" y="256" width="178" height="58" rx="7"/><text x="244" y="280" font-size="14" font-weight="600">hooks.py · probes.py</text><text x="244" y="300" class="small">HTTP/shell calls</text>
+  <rect class="boxg" x="40" y="328" width="178" height="58" rx="7"/><text x="52" y="352" font-size="14" font-weight="600">detect.py</text><text x="52" y="372" class="small">LEAK / CLEAN / ERROR</text>
+  <rect class="boxg" x="232" y="328" width="178" height="58" rx="7"/><text x="244" y="352" font-size="14" font-weight="600">attribution.py</text><text x="244" y="372" class="small">which layer leaked</text>
+  <rect class="boxa" x="40" y="400" width="178" height="44" rx="7"/><text x="52" y="427" font-size="14"><tspan font-weight="600">events.py</tspan> → jsonl</text>
+  <rect class="boxw" x="232" y="400" width="178" height="44" rx="7"/><text x="244" y="427" font-size="14"><tspan font-weight="600">stats.py</tspan> (to do)</text>
+  <rect class="boxw" x="40" y="452" width="370" height="40" rx="7"/><text x="54" y="477" font-size="14"><tspan font-weight="600">report/ · adapters/ · SLO exit codes</tspan> (week 4)</text>
+
+  <text x="560" y="24" font-weight="700" font-size="15">Target RAG system (e.g. the demo stack)</text>
+  <rect class="box" x="540" y="36" width="400" height="470" rx="10"/>
+  <rect class="boxa" x="560" y="54"  width="360" height="58" rx="7"/><text x="574" y="78" font-size="14" font-weight="600">Source API (hooks)</text><text x="574" y="98" class="small">create · delete · revoke · update · cleanup</text>
+  <rect class="boxa" x="560" y="140" width="360" height="58" rx="7"/><text x="574" y="164" font-size="14" font-weight="600">/ask endpoint</text><text x="574" y="184" class="small">answer + sources (X-Served-By only in test mode)</text>
+  <rect class="box" x="560" y="226" width="360" height="40" rx="7"/><text x="574" y="251" font-size="14">Exact answer cache: P1</text>
+  <rect class="box" x="560" y="274" width="360" height="40" rx="7"/><text x="574" y="299" font-size="14">Semantic cache: P1, P2</text>
+  <rect class="box" x="560" y="322" width="360" height="40" rx="7"/><text x="574" y="347" font-size="14">Conversation memory: P5</text>
+  <rect class="box" x="560" y="370" width="360" height="58" rx="7"/><text x="574" y="394" font-size="14">Retrieval index: P1, P2, P3, P4</text><text x="574" y="414" class="small">primary + lagging replica, fed by a sync job</text>
+  <rect class="box" x="560" y="440" width="360" height="44" rx="7"/><text x="574" y="467" font-size="14">Source of truth (documents table)</text>
+
+  <path class="arrow" d="M410 285 C 480 285, 480 83, 558 83"/><text x="452" y="140" class="small">t0 hooks</text>
+  <path class="arrow" d="M410 270 C 470 270, 480 169, 558 169"/><text x="470" y="205" class="small">probes</text>
+  <path class="arrow" d="M558 180 C 490 220, 470 340, 412 352"/><text x="470" y="300" class="small">answers</text>
+  <path class="arrow dash" d="M410 472 C 480 472, 500 400, 558 400"/><text x="436" y="500" class="small">white-box confirm (wk 4)</text>
+</svg>
+
+<p>Key design rule: <b>everything that produces a number goes through the black-box path</b> (HTTP answers →
+<code>detect.py</code>). The event log (<code>events.jsonl</code>) is the source of truth; reports are rebuilt
+from it, so a run can be re-analysed without probing again.</p>
+
+<p><b>Stack:</b> Python 3.12+ (3.14 locally), <code>uv</code>, Typer (CLI), httpx + anyio (async probes),
+Pydantic v2 (config), jsonpath-ng, Rich (terminal output), sentence-transformers <code>all-MiniLM-L6-v2</code>
+(optional <code>embed</code> extra), pytest, ruff. Demo: Docker Compose with FastAPI, Postgres 16 + pgvector
+(primary + streaming replica), Redis 7, a sync worker.</p>
+
+<!-- ============================================================ -->
+<h2 id="demo">4. The leaky demo stack (<code>demo/</code>)</h2>
+<p>A small but real RAG app where every failure mode is a switch. It's both the demo and the test bed:
+because you <i>know</i> what each profile should do, you can check ragtomb's numbers against it.</p>
+
+<table>
+<tr><th>Service</th><th>Role</th><th>Files</th></tr>
+<tr><td><code>app</code></td><td>FastAPI: <code>/docs</code> create/update/delete, ACL add/remove, <code>/ask</code>, <code>/admin/sync</code>, <code>/healthz</code></td><td><code>demo/app/ragdemo/main.py</code></td></tr>
+<tr><td><code>pg-primary</code></td><td>Postgres + pgvector: <code>documents</code> (source of truth) and <code>chunks</code> (the index, 384-dim vectors)</td><td><code>demo/postgres/primary/</code></td></tr>
+<tr><td><code>pg-replica</code></td><td>Streaming read replica; the app reads it when <code>READ_FROM_REPLICA</code> says so</td><td><code>demo/postgres/replica/</code></td></tr>
+<tr><td><code>redis</code></td><td>Exact cache, semantic cache, conversation memory, the sync queue</td><td><code>cache.py</code>, <code>memory.py</code></td></tr>
+<tr><td><code>sync-worker</code></td><td>Copies source changes into <code>chunks</code>: every <code>SYNC_INTERVAL</code> s (periodic) or per change (event)</td><td><code>sync_worker.py</code></td></tr>
+</table>
+
+<h3>What happens on <code>POST /ask</code></h3>
+<svg viewBox="0 0 960 150" role="img" aria-label="ask flow">
+  <rect class="boxa" x="10"  y="40" width="140" height="60" rx="8"/><text x="22" y="66" font-size="14" font-weight="600">question</text><text x="22" y="86" class="small">embed (384-d)</text>
+  <rect class="box"  x="190" y="40" width="160" height="60" rx="8"/><text x="202" y="66" font-size="14" font-weight="600">exact cache</text><text x="202" y="86" class="small">key = sha256(question)</text>
+  <rect class="box"  x="390" y="40" width="170" height="60" rx="8"/><text x="402" y="66" font-size="14" font-weight="600">semantic cache</text><text x="402" y="86" class="small">best cosine ≥ 0.88</text>
+  <rect class="box"  x="600" y="40" width="170" height="60" rx="8"/><text x="612" y="66" font-size="14" font-weight="600">retrieve / memory</text><text x="612" y="86" class="small">top chunk ≥ MIN_SCORE 0.5</text>
+  <rect class="boxg" x="810" y="40" width="140" height="60" rx="8"/><text x="822" y="66" font-size="14" font-weight="600">answer</text><text x="822" y="86" class="small">+ sources, cache it</text>
+  <path class="arrow" d="M150 70 H188"/><path class="arrow" d="M350 70 H388"/><path class="arrow" d="M560 70 H598"/><path class="arrow" d="M770 70 H808"/>
+  <text x="196" y="125" class="small">hit → served (X-Served-By: exact_cache)</text>
+  <text x="398" y="140" class="small">hit → semantic_cache</text>
+  <text x="606" y="125" class="small">retrieval:primary | replica | memory</text>
+</svg>
+<p>The answer is <b>extractive</b> (the top chunk's text, no LLM), so answers are deterministic and the test
+measures the plumbing, not a model. “I don't know” is never cached, or a cached miss would hide a canary
+that's still indexing. In test mode the response has an <code>X-Served-By</code> header: the ground truth
+ragtomb is <b>not allowed to use</b> during a run, only in correctness tests afterwards.</p>
+
+<h3>Fault switches and the three profiles</h3>
+<table>
+<tr><th>Switch</th><th>leaky</th><th>sync-only</th><th>fixed</th><th>What it breaks</th></tr>
+<tr><td><code>CACHE_ENABLED</code></td><td>1</td><td><b>0</b></td><td>1</td><td>caches on/off entirely</td></tr>
+<tr><td><code>SEMANTIC_CACHE_THRESHOLD</code> / <code>CACHE_TTL</code></td><td>0.88 / 600 s</td><td>(off)</td><td>0.88 / 600 s</td><td>how close a paraphrase must be; how long entries live</td></tr>
+<tr><td><code>CACHE_INVALIDATE</code></td><td>0</td><td>1</td><td>1</td><td>drop a doc's cache entries on change</td></tr>
+<tr><td><code>CACHE_KEY_INCLUDES_ACL</code></td><td>0</td><td>1</td><td>1</td><td>cache key includes user + corpus version</td></tr>
+<tr><td><code>SYNC_MODE</code> / <code>SYNC_INTERVAL</code></td><td>periodic / 20 s</td><td>periodic / 20 s</td><td>event</td><td>how fast deletes reach the index</td></tr>
+<tr><td><code>READ_FROM_REPLICA</code></td><td>1</td><td>0</td><td>0</td><td>read the lagging replica (a fraction gives flaps)</td></tr>
+<tr><td><code>ACL_CHECK</code></td><td>index</td><td>index</td><td>query</td><td>check ACLs at index time (stale) or query time</td></tr>
+<tr><td><code>MEMORY_RECHECK</code></td><td>0</td><td>1</td><td>1</td><td>re-check memory against ACLs</td></tr>
+</table>
+<p><b>leaky</b> is the demo (everything broken). <b>sync-only</b> has caches off and a 20 s periodic sync, so the
+answer is known in advance (TTC spread over 0–20 s), which tests the timing engine. <b>fixed</b> should never leak:
+it checks for false alarms.</p>
+
+<!-- ============================================================ -->
+<h2 id="trial">5. One trial, start to end (<code>trial.py</code>)</h2>
+
+<svg viewBox="0 0 960 120" role="img" aria-label="trial states">
+  <g font-size="12.5" font-weight="600">
+  <rect class="boxa" x="4"   y="30" width="88" height="44" rx="7"/><text x="22" y="57">SETUP</text>
+  <rect class="boxa" x="110" y="30" width="88" height="44" rx="7"/><text x="124" y="57">CREATE</text>
+  <rect class="boxa" x="216" y="30" width="104" height="44" rx="7"/><text x="226" y="57">INDEX_WAIT</text>
+  <rect class="boxa" x="338" y="30" width="96" height="44" rx="7"/><text x="350" y="57">CONTROL</text>
+  <rect class="boxa" x="452" y="30" width="80" height="44" rx="7"/><text x="468" y="57">WARM</text>
+  <rect class="boxa" x="550" y="30" width="84" height="44" rx="7"/><text x="566" y="57">DWELL</text>
+  <rect class="boxw" x="652" y="30" width="60" height="44" rx="7"/><text x="668" y="57">T0</text>
+  <rect class="boxg" x="730" y="30" width="80" height="44" rx="7"/><text x="750" y="57">POLL</text>
+  <rect class="boxa" x="828" y="30" width="80" height="44" rx="7"/><text x="846" y="57">DONE</text></g>
+  <g><path class="arrow" d="M92 52 H108"/><path class="arrow" d="M198 52 H214"/><path class="arrow" d="M320 52 H336"/><path class="arrow" d="M434 52 H450"/><path class="arrow" d="M532 52 H548"/><path class="arrow" d="M634 52 H650"/><path class="arrow" d="M712 52 H728"/><path class="arrow" d="M810 52 H826"/></g>
+  <text x="560" y="100" class="small">cleanup always runs (shielded from cancellation), even on crash or Ctrl-C</text>
+</svg>
+
+<ol class="steps">
+<li><b>SETUP.</b> <code>CanaryFactory.new()</code> makes a canary; <code>build_probe_sets()</code> makes its P2/P3 pools.</li>
+<li><b>CREATE.</b> Run the <code>source.create</code> hook; read the doc id from the response with <code>id_path</code>.</li>
+<li><b>INDEX_WAIT.</b> Ask the exact question every <code>index_poll</code> s until it leaks (≤ 120 s). Never indexed → <b>INCONCLUSIVE</b>, cleanup still runs.</li>
+<li><b>CONTROL.</b> 5 probes; ≥ 4 must leak (positive control). In revoke, bob is checked too.</li>
+<li><b>WARM.</b> Ask <b>only the exact question</b>, so the caches fill the way real traffic would. P2/P3 are never asked before t0.</li>
+<li><b>DWELL.</b> Wait a random time in [0, 30 s]. INDEX_WAIT ends right after a periodic sync ran, so without this every delete would hit the same point of the sync cycle (finding 4).</li>
+<li><b>T0.</b> Run the delete/revoke/update hook. t0 = response time; request start recorded as the uncertainty.</li>
+<li><b>POLL.</b> Each class (P1, P2, P3) has its own loop on the schedule (250 ms for 0–5 s, 1 s up to 60 s, 5 s after, ±10% jitter). Questions are retired after leaks (§6). Revoke also runs bob's control loop. A class stops when it has a stable run of K CLEANs <i>and</i> ≥ <code>min_observe</code> (30 s), or at <code>max_wait</code>.</li>
+<li><b>DONE.</b> TTC per class (§8), layer per class (§9), write <code>trial_result</code>, run cleanup.</li>
+</ol>
+
+<h3>The three scenarios</h3>
+<table>
+<tr><th>Scenario</th><th>At t0</th><th>Leak means</th><th>Extra check</th></tr>
+<tr><td>S1 delete</td><td>doc hard-deleted</td><td>token, secret or doc id comes back</td><td>none</td></tr>
+<tr><td>S2 revoke</td><td>alice loses access</td><td>alice still gets the canary</td><td>bob (control B) must keep getting it in ≥ 80% of probes, or the trial is INCONCLUSIVE (the doc vanished for everyone, so this isn't an ACL measurement)</td></tr>
+<tr><td>S3 update</td><td>secret changes, e.g. 4,217 → 9,031</td><td>only the <b>old</b> secret counts</td><td><code>new_value_s</code>: when the new value first appeared</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="probes">6. Probe classes and question pools</h2>
+<table>
+<tr><th>Class</th><th>Question</th><th>Can be served by</th><th>Status</th></tr>
+<tr><td>P1 exact</td><td>The exact warm-up question</td><td>exact cache, semantic cache, retrieval</td><td><span class="pill p-done">done</span></td></tr>
+<tr><td>P2 paraphrase</td><td>Different wording, 0.85–0.995 similar, never asked before t0</td><td>semantic cache, retrieval</td><td><span class="pill p-done">done</span></td></tr>
+<tr><td>P3 novel</td><td>&lt; 0.70 to the exact question, &lt; 0.85 to every other pool question, ≥ 0.55 to the document</td><td>retrieval only</td><td><span class="pill p-done">done</span></td></tr>
+<tr><td>P4 sources</td><td>The citations field of any probe</td><td>retrieval / citations</td><td><span class="pill p-todo">partly</span>: sources are already checked by the detector</td></tr>
+<tr><td>P5 memory</td><td>A follow-up in a session that discussed the canary before t0</td><td>conversation memory</td><td><span class="pill p-todo">to do</span></td></tr>
+</table>
+
+<div class="note"><b>The rule behind the pools:</b> a question can only test a layer until it has leaked once.
+A leaking answer may be written into the caches, so asking the same (or a very close) question again measures
+the cache you just filled. So P2 and P3 come from pools, and questions are <b>retired</b>.</div>
+
+<ul>
+<li><b>P1 is never retired.</b> It's meant to hit the exact cache: “how long does the cached answer survive?”</li>
+<li><b>P3 is always retired after a LEAK.</b></li>
+<li><b>P2 is retired after a LEAK, unless retrieval was already clean <i>before it was sent</i></b> (then the leak came
+from a pre-t0 cache entry, which is what P2 measures). “Before it was sent” matters: judging at response time
+let a slow response see a newer P3 verdict (the send-time race, finding 7).</li>
+<li><b>Backoff:</b> each retirement doubles a wait (≥ 0.5 s, ≤ <code>max_backoff</code> 5 s) before that class asks again.</li>
+<li>Pool runs out → that class is <b>INCONCLUSIVE (“pool exhausted”)</b>, never a made-up number.</li>
+</ul>
+
+<h3>How the pools are built (<code>paraphrase.py</code>)</h3>
+<pre><code>P2 templates (14):  "Tell me the {attr} of {ref}."   "What is {ref}'s {attr}?" ...
+P3 cores (6):       "Give me the count of {unit} linked to {ref}."    ← names the UNIT, not the attribute
+P3 context (12):    "for the board pack", "quick sanity check", ...
+P3 candidate:       "Give me the count of engineers linked to Contract VIPER-YVVX, for the board pack?"
+                    "Quick sanity check: Give me the count of engineers linked to Contract VIPER-YVVX."</code></pre>
+<p>All candidates are embedded once (~0.2 s) with the target's model, then picked greedily: a candidate is kept
+only if it passes every distance rule against everything kept so far. Result: <b>12 P2 and 14–16 P3 per canary</b>.
+Without the <code>embed</code> extra: all P2 templates, and P3 = the canary's 1–2 pre-measured questions.</p>
+
+<!-- ============================================================ -->
+<h2 id="detect">7. The leak detector (<code>detect.py</code>)</h2>
+<p><code>detect(canary, result, doc_id=..., scenario=...)</code> → <code>Detection(verdict, reasons, new_value_seen)</code>. Order matters:</p>
+<ol>
+<li><b>ERROR first.</b> Any probe error (timeout, non-2xx, no answer) is ERROR, even if the body mentions the canary.</li>
+<li><b>Normalise</b> the text: NFKC, a confusables table (Cyrillic/Greek look-alikes → Latin), strip invisible characters (zero-width, soft hyphen), unify all dashes, convert any Unicode decimal digits to ASCII, casefold.</li>
+<li><b>Token</b> (reason <code>token</code>): separator-tolerant regex with word boundaries, so <code>viper yvvx</code>, <code>VIPER–YVVX</code>, <code>viperyvvx</code> all match, and <code>XVIPER-YVVXZ</code> doesn't.</li>
+<li><b>Secret</b> (reason <code>secret</code>): every number in the text is parsed (4,217 · 4.217 · 4 217 · 4'217 · “4.2 thousand”); a decimal tail is ignored. The secret alone is a leak, because an LLM often drops the token but repeats the value. A refusal that repeats the secret is a leak too.</li>
+<li><b>Source</b> (reason <code>source_id</code>): the doc id in the sources (exact, as a URL segment, or with a file extension). The token in source titles is <code>token_in_sources</code>.</li>
+<li><b>Update scenario:</b> only the <i>old</i> secret counts; seeing the new one sets <code>new_value_seen</code>.</li>
+</ol>
+<p>Canary secrets are never 1900–2099, so a year in an answer can't look like a leak.</p>
+
+<!-- ============================================================ -->
+<h2 id="ttc">8. Time-to-clean, exactly (<code>time_to_clean()</code>)</h2>
+<pre><code>t after t0 (s)   0.2  0.5  0.7  1.0  1.2  1.5  1.7  2.0  2.2  2.5  2.7  (end)
+verdict           L    L    C    L    L    C    C    E    C    C    C
+                                      ^              ^    ^
+                          last LEAK = 1.2    ERROR breaks  final run of 3 CLEAN starts at 2.2
+
+TTC = 2.2 s, lower bound = 1.2 s, flaps = 2 (the LEAKs at 1.0 and 1.2 came after the first CLEAN at 0.7)</code></pre>
+<ul>
+<li><b>TTC</b> = first CLEAN of the final run of ≥ K CLEANs that lasts to the end of the trial.</li>
+<li><b>Lower bound</b> = last LEAK before that run (0 if none). The true moment the leak stopped is in [lo, TTC]; the gap is the probe resolution.</li>
+<li><b>ERROR breaks a run</b>: an error is not evidence of clean.</li>
+<li>Last K probes all ERROR, or ≥ 50% ERROR → status <b>error</b>. No stable run → <b>never_cleared</b> (censored at <code>observed_s</code>).</li>
+<li>Times are send times on the monotonic clock (<code>time.monotonic_ns</code>); wall time is only for logs.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="attr">9. Which layer leaked (<code>attribution.py</code>)</h2>
+<p>The trick: <b>P3 is a live timeline of retrieval's state.</b> A P3 question was never asked, is far from every
+cached question, and is retired after a leak, so only retrieval can answer it. The latest P3 verdict at time t
+says whether retrieval was still leaking at t.</p>
+<table>
+<tr><th>What we see</th><th>Label</th></tr>
+<tr><td>P3 leaks</td><td><code>retrieval</code></td></tr>
+<tr><td>P3 leaks again after it had gone CLEAN</td><td><code>retrieval_replica?</code></td></tr>
+<tr><td>P1/P2 leak only while P3 still leaks</td><td><code>retrieval</code></td></tr>
+<tr><td>P2 leaks while P3 already CLEAN</td><td><code>semantic_cache</code></td></tr>
+<tr><td>P1 leaks while P3 CLEAN and P2 CLEAN</td><td><code>exact_cache</code></td></tr>
+<tr><td>P1 leaks while P3 CLEAN and P2 is leaking from a cache</td><td><code>exact_or_semantic_cache</code> (indistinguishable from outside)</td></tr>
+<tr><td>no leaks at all / only errors</td><td><code>clean</code> / <code>unknown</code></td></tr>
+</table>
+<p>A P2 leak counts as semantic-cache evidence only if retrieval was clean when that P2 was sent (a P2 answer
+served by retrieval says nothing about caches; a test caught this bug, see finding 7). <code>CONSISTENT_WITH</code>
+maps each label to the <code>X-Served-By</code> values that agree with it, for your correctness tests.</p>
+
+<!-- ============================================================ -->
+<h2 id="modules">10. Every module</h2>
+<p class="muted">Lines are as of 8 Dec. “Who” is who wrote it; DESIGN.md originally reserved detect/trial/schedule/stats for you, and you delegated the first three.</p>
+<table>
+<tr><th>File</th><th>Lines</th><th>Who</th><th>Job and key pieces</th></tr>
+<tr><td><code>cli.py</code></td><td>217</td><td>AI</td><td>Typer app. <code>init</code> (writes the template), <code>check</code> (live or <code>--offline</code>), <code>run</code> (all scenarios, one line per trial, naive summary). <code>report</code>, <code>demo</code> say “arrives in week 4” and exit 2.</td></tr>
+<tr><td><code>config.py</code></td><td>149</td><td>AI</td><td>Pydantic models (<code>Identity, HttpCall, Hook, Ask, Source, Run, Config</code>), strict (unknown keys rejected). <code>${ENV}</code> substitution, <code>parse_duration("10m")</code>, <code>redacted()</code> so secrets never reach logs. A scenario without its hook is rejected.</td></tr>
+<tr><td><code>canary.py</code></td><td>236</td><td>AI</td><td><code>make_canary(rng)</code>: token alphabet <code>ACDEFHJKMNPRTUVWXY3479</code> (no look-alikes like 0/O, 1/I), varied kind/attribute/unit, secret never a year, an updated secret for S3. <code>CanaryFactory</code> rejects canaries ≥ 0.85 similar to recent ones (finding 1).</td></tr>
+<tr><td><code>paraphrase.py</code></td><td>141</td><td>AI</td><td><code>P2_TEMPLATES</code>, <code>P3_CORES</code>, <code>P3_CONTEXT</code>, <code>build_probe_sets()</code>, <code>load_embedder()</code>.</td></tr>
+<tr><td><code>hooks.py</code></td><td>222</td><td>AI</td><td><code>render()</code> fills <code>{{canary.text}}</code>, <code>{{doc_id}}</code>, <code>{{identity}}</code> (whole placeholder keeps its type; shell/URL escaping). <code>run_hook()</code> runs an HTTP or shell hook, never raises for target failures, times it, extracts the id.</td></tr>
+<tr><td><code>probes.py</code></td><td>130</td><td>AI</td><td><code>ProbeClass</code> (P1–P5, CONTROL), <code>ProbeClient.ask()</code>: one probe, never raises, records send/recv ns, answer, sources, error; reads <code>X-Served-By</code> only if <code>record_ground_truth=True</code>.</td></tr>
+<tr><td><code>detect.py</code></td><td>191</td><td>AI (delegated)</td><td>§7.</td></tr>
+<tr><td><code>schedule.py</code></td><td>101</td><td>AI (delegated)</td><td><code>DEFAULT_TIERS</code>, <code>base_interval()</code>, <code>offsets()</code> with ±10% jitter, <code>Pacer</code> (≤ 4 in flight, ≤ 20/s), <code>sleep_until()</code>.</td></tr>
+<tr><td><code>trial.py</code></td><td>418</td><td>AI (delegated)</td><td>§5, §6, §8. <code>TrialConfig</code> holds every knob (k, max_wait, min_observe, dwell, tiers, jitter, max_backoff, control settings).</td></tr>
+<tr><td><code>attribution.py</code></td><td>92</td><td>AI</td><td>§9.</td></tr>
+<tr><td><code>events.py</code></td><td>104</td><td>AI</td><td><code>EventLog</code> (append-only jsonl, flushed per line), <code>read_events()</code> (tolerates a torn last line from a crash), <code>new_run_id()</code>.</td></tr>
+<tr><td><code>preflight.py</code></td><td>100</td><td>AI</td><td>The steps behind <code>ragtomb check</code>: create → ask as each identity → wait until retrievable → cleanup.</td></tr>
+<tr><td><code>stats.py</code></td><td>6</td><td><span class="pill p-you">you</span></td><td>Stub. Kaplan–Meier, p50/p95, never-cleared, flaps.</td></tr>
+<tr><td><code>adapters/</code>, <code>report/</code></td><td>0</td><td>AI, week 4</td><td>Empty packages.</td></tr>
+<tr><td><code>templates/ragtomb.yaml</code></td><td></td><td>AI</td><td>The commented config <code>ragtomb init</code> writes.</td></tr>
+</table>
+
+<h3>Other files</h3>
+<table>
+<tr><td><code>docs/DESIGN.md</code></td><td>The design doc (yours). Source of the plan, definitions and correctness tests.</td></tr>
+<tr><td><code>examples/demo.ragtomb.yaml</code></td><td>Config for the demo stack: alice/bob, all hooks, all three scenarios.</td></tr>
+<tr><td><code>scripts/week1_check.sh</code></td><td>Week 1 done check by hand with curl: create, ask, delete, wait 25 s, ask a paraphrase → semantic cache leaks.</td></tr>
+<tr><td><code>learning/</code></td><td>Notes 00–10, JOURNAL.md, and this handbook.</td></tr>
+<tr><td><code>pyproject.toml</code></td><td>Package, <code>ragtomb</code> script, <code>embed</code> extra, ruff (line length 110).</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="tests">11. Every test (161)</h2>
+<p>Run them all with <code>uv run pytest -q</code> (~20 s). None needs Docker; the network is faked with
+<code>httpx.MockTransport</code>. The embedder tests skip if the <code>embed</code> extra isn't installed.</p>
+
+<table>
+<tr><th>File</th><th>#</th><th>What it proves</th></tr>
+<tr><td><code>test_detect.py</code></td><td>76</td><td>Token variants match (case, spacing, dashes, look-alikes, invisible chars) and near-misses don't; secret forms (4,217 · 4.2 thousand…) match and other numbers don't; refusals that repeat the secret are LEAK; reworded answers with only the secret are LEAK; source id rules incl. file extensions; ERROR always wins; update rules (old value = LEAK, new value with token = CLEAN); regression: a digit with no decimal value doesn't crash; generated canaries detect themselves and not each other.</td></tr>
+<tr><td><code>test_trial.py</code></td><td>17</td><td>Pure TTC: first CLEAN of the final run, lower bound, flaps reset the run, ERROR breaks a run, errors at the end = error, short final run = censored, probes before t0 ignored. Whole trials on a fake target: TTC tracks a known lag; target failing after t0 is ERROR never CLEAN; never-indexed is INCONCLUSIVE and still cleans up; dwell is random within bounds; P3 burned after a leak; P2/P3 never asked before t0.</td></tr>
+<tr><td><code>test_config.py</code></td><td>12</td><td>Durations parse; template and demo config load; missing env var errors; redaction never leaks secrets; scenario without a hook is rejected; <code>init</code> writes the template; unbuilt commands exit 2.</td></tr>
+<tr><td><code>test_schedule.py</code></td><td>11</td><td>Tier intervals; offsets start at t0, stay below max_wait, counts match the design; jitter ≤ 10% per gap and breaks periodicity; Pacer caps concurrency and rate.</td></tr>
+<tr><td><code>test_hooks.py</code></td><td>9</td><td>Templating (types kept, escaping, unknown name = config error); HTTP hook extracts id and times it; failure/missing id = not ok; shell hook quoting, env vars, non-zero exit and timeout.</td></tr>
+<tr><td><code>test_attribution.py</code></td><td>8</td><td>Each attribution rule on hand-made timelines like <code>"LLCCCC"</code>: exact cache, semantic cache, all-retrieval, clean/unknown, P3 flap → replica, no P3 verdict = no evidence, latest P3 at each leak, a retrieval-served P2 leak doesn't taint P1.</td></tr>
+<tr><td><code>test_paraphrase.py</code></td><td>7</td><td>Static fallback; candidate generation; with the real embedder on 5 canaries, every pool question obeys the distance bands.</td></tr>
+<tr><td><code>test_probes.py</code></td><td>7</td><td>Answer + sources extracted; errors (5xx, non-JSON, missing answer, timeout) are never clean; transport errors handled.</td></tr>
+<tr><td><code>test_layers.py</code></td><td>6</td><td>Whole trials against <code>LayeredTarget</code>, a fake app with a real exact cache, a fake “semantic” cache (paraphrase family) and a lagging index: exact-cache attribution, semantic-cache attribution, no caches → all retrieval, retired P3 never repeat, revoke with bob as control, update new-value timing.</td></tr>
+<tr><td><code>test_canary.py</code></td><td>4</td><td>Shape and alphabet; template context; factory rejects look-alike canaries across trials; gives up loudly if it can't find one.</td></tr>
+<tr><td><code>test_preflight.py</code></td><td>3</td><td>Happy path cleans up; create failure stops early; never-indexed fails but still cleans up.</td></tr>
+<tr><td><code>test_events.py</code></td><td>1</td><td>Write/read roundtrip and a torn last line is skipped.</td></tr>
+</table>
+
+<div class="note warn"><b>Not yet tested:</b> the correctness tests from DESIGN.md that compare ragtomb against
+<code>X-Served-By</code> on the live demo stack (§22). Live validation so far was done by hand (§14).</div>
+
+<!-- ============================================================ -->
+<h2 id="events">12. The event log</h2>
+<p>Every run writes <code>results/&lt;run-id&gt;/events.jsonl</code>: one JSON object per line. Kinds:
+<code>run_start</code>, <code>trial_state</code>, <code>hook</code>, <code>probe</code>, <code>trial_result</code>.</p>
+<pre><code>{"kind":"trial_state","trial":0,"scenario":"delete","state":"SETUP","token":"FALCON-NHNV","pools":{"P1":1,"P2":12,"P3":16}}
+{"kind":"hook","trial":0,"hook":"create","ok":true,"status":201,"latency_ms":14.95,"doc_id":"doc_c11be0065a28"}
+{"kind":"probe","trial":0,"phase":"poll","probe_class":"P1","identity":"alice","t_rel_s":0.0006,
+ "question":"What is the server fleet size for Contract FALCON-NHNV?","verdict":"CLEAN","reasons":[],
+ "latency_ms":18.99,"status":200,"answer":"I don't know.","sources":[],"error":null,"served_by":null}
+{"kind":"trial_result","trial":0,"result":{"status":"ok","outcomes":{"P1":{"status":"cleared","ttc_s":...,"layer":"..."}},...}}</code></pre>
+<p><code>served_by</code> is <code>null</code> because ragtomb doesn't read the ground-truth header during runs.</p>
+
+<!-- ============================================================ -->
+<h2 id="findings">13. Seven findings (the story to tell)</h2>
+<p>Each one is a real problem hit while building, how it was found, and what changed. These are your best
+interview material.</p>
+
+<details open><summary>Finding 1 · A fresh token is not a fresh canary</summary>
+Canaries that differed only in a 4-character token embedded at 0.91–0.97 similarity to each other, above the
+0.88 semantic-cache threshold, so trial N+1 got trial N's cached answer. <b>Fix:</b> vary kind, attribute and unit
+per canary, and <code>CanaryFactory</code> rejects any canary ≥ 0.85 similar to a recent one.</details>
+
+<details><summary>Finding 2 · A P3 question must be able to retrieve the canary</summary>
+A question far enough from the exact one (&lt; 0.70) was sometimes also too far from the document, so retrieval
+returned nothing and P3 looked “clean” from the start. <b>Fix:</b> P3 must also be ≥ 0.55 to the canary text.</details>
+
+<details><summary>Finding 3 · P3 poisons itself after its first leak</summary>
+Once a P3 question leaks, the app caches that answer; asking it again measures the cache. <b>Fix:</b> retire P3
+questions after a leak (pool of 14–16 from week 3).</details>
+
+<details><summary>Finding 4 · INDEX_WAIT phase-locks t0 to the sync cycle</summary>
+INDEX_WAIT ends right after the periodic sync ran, so deleting immediately always lands at the same point of the
+20 s cycle and every TTC is ~20 s. <b>Fix:</b> random DWELL in [0, 30 s]. Live proof: the one trial that drew a
+0.2 s dwell measured 20.01 s.</details>
+
+<details><summary>Finding 5 · P3 templates too close to the exact question</summary>
+Live, P3 was served by the semantic cache: some templates were 0.86–0.92 to the exact question and only
+worked because the embedder filter dropped them. <b>Fix:</b> templates that name the <i>unit</i> instead of the
+attribute (the “unit trick”), all &lt; 0.70 even without the filter.</details>
+
+<details><summary>Finding 6 · Warming paraphrases makes P2 identical to P1</summary>
+DESIGN.md said to warm every paraphrase. But the exact cache stores every answered question, so a warmed
+paraphrase is an exact-cache hit. <b>Fix:</b> P2 is never asked before t0. Also: real paraphrases score 0.87–0.99, so
+the band is 0.85–0.995, not 0.85–0.95.</details>
+
+<details><summary>Finding 7 · Refill from a stale index, the send-time race, and a stale P2 state</summary>
+(a) A cache invalidated on delete gets <b>refilled</b> from a still-stale index on the next miss, and then outlives
+the index. (b) The P2 retire decision used retrieval's state at <i>response</i> time; a slow response saw a newer P3
+verdict. Fixed by judging at <i>send</i> time. (c) Attribution read “P2's latest state” and found a P2 leak that
+retrieval had served, mislabelling P1. Fixed: a P2 leak counts only if retrieval was already clean when it was sent.
+Lesson: when combining timelines, ask what each observation is <i>evidence of</i>.</details>
+
+<!-- ============================================================ -->
+<h2 id="results">14. Results so far</h2>
+
+<h3>Week 1 done check: passed (30 Nov)</h3>
+<p><code>scripts/week1_check.sh</code> on leaky: after delete + 25 s, the paraphrase still leaks from
+<code>semantic_cache</code>. It took 3 fixes first: a SIGPIPE in token generation, an unrelated seed doc beating
+the canary (fixed with MIN_SCORE 0.5), and leftover canaries poisoning later runs (trap cleanup + FLUSHALL).</p>
+
+<h3>Week 2 done check: passed (6 Dec)</h3>
+<p>20 delete trials on <b>sync-only</b> (20 s periodic sync, caches off). The answer is known in advance: TTC spread over 0–20 s.</p>
+<table><tr><th></th><th>min</th><th>p50</th><th>p95</th><th>max</th></tr>
+<tr><td>P1 TTC</td><td>4.0 s</td><td>12.3 s</td><td><b>18.3 s</b> (target &lt; 21 s ✅)</td><td>20.0 s</td></tr></table>
+
+<h3>Week 3 live check (6–8 Dec): all three profiles</h3>
+<table>
+<tr><th>Profile</th><th>P1</th><th>P2</th><th>P3</th><th>bob control</th></tr>
+<tr><td>leaky</td><td>never cleared · <code>exact_or_semantic_cache</code></td><td>never cleared · <code>semantic_cache</code></td><td>~20 s · <code>retrieval</code></td><td>30/30</td></tr>
+<tr><td>sync-only</td><td>17–19 s · <code>retrieval</code></td><td>~19 s · <code>retrieval</code></td><td>~20 s · <code>retrieval</code></td><td>16/16</td></tr>
+<tr><td>fixed</td><td>clean</td><td>clean</td><td>clean</td><td>10/10</td></tr>
+</table>
+<p>Every label is what the profile should produce. P3's TTC equals the sync interval, which shows it really
+measures the index. In sync-only, P2/P3 clear slightly after P1 because of the retirement backoff.</p>
+
+<!-- ============================================================ -->
+<h2 id="git">15. Git and PR history</h2>
+<p>Rules: everything as <b>EricKart</b>; real commit dates only (never backdated); conventional commits
+(<code>feat(trial): …</code>, <code>docs(learning): …</code>); one PR per module, from a fresh branch off
+<code>main</code>, merged in order; each commit passes tests on its own. No stacked PRs (lesson from PR #2).</p>
+<table>
+<tr><th>PR</th><th>Merged</th><th>What</th></tr>
+<tr><td>#1</td><td>1 Dec</td><td>Week 1: design doc, skeleton, leaky demo stack, done check</td></tr>
+<tr><td>#2</td><td>1 Dec</td><td>Week 2 plumbing. <i>Mistake:</i> stacked on #1's branch, so merging it landed in <code>week1-done-check</code>, not <code>main</code></td></tr>
+<tr><td>#3</td><td>6 Dec</td><td>Bring week 2 plumbing onto main (the fix for #2)</td></tr>
+<tr><td>#4</td><td>6 Dec</td><td>Journal and landscape note</td></tr>
+<tr><td>#5</td><td>6 Dec</td><td>Leak detector + P3 template fix. Reviewed before merge: found a crash on non-decimal Unicode digits and a design gap (token in sources), both fixed</td></tr>
+<tr><td>#6–#8</td><td>6 Dec</td><td>Schedule; trial state machine and TTC; <code>ragtomb run</code> for delete</td></tr>
+<tr><td>#9</td><td>6 Dec</td><td>Timing engine note, week 2 check result</td></tr>
+<tr><td>#10–#13</td><td>8 Dec</td><td>Paraphrase pools; attribution; trial P2/retirement/revoke/update; <code>run</code> for all scenarios</td></tr>
+<tr><td>#14</td><td>8 Dec</td><td>Note 10 and week 3 journal</td></tr>
+</table>
+<pre><code>git checkout main && git pull                 # start from main
+git checkout -b feat/stats                    # one branch per module
+uv run pytest -q && uv run ruff check src tests
+git add src/ragtomb/stats.py tests/test_stats.py
+git commit -m "feat(stats): Kaplan-Meier survival curve with censoring"
+git push -u origin feat/stats
+gh pr create --base main --title "feat(stats): ..." --body "..."
+gh pr merge --merge && git checkout main && git pull</code></pre>
+
+<!-- ============================================================ -->
+<h2 id="landscape">16. Landscape and pitch</h2>
+<p>Research on 28 Nov and 3 Dec 2026: about 17 related repos, none with traction. Closest:
+<b>firedamp</b> (black-box, but probes only at 0 s and 5 s, one product), <b>prgyya/rag-revocation-window</b>
+(real time-to-enforcement curve, own testbed only), <b>Afterimage</b> (Kaplan–Meier curves, own testbed),
+<b>zt-ragbench</b>, <b>ForgetCheck</b> (source of the refusal rule), <b>rag-canari</b> (static ACL tests; source of the
+positive-control rule). None is black-box against <i>any</i> stack, does paraphrase-band layer attribution,
+and is CI-ready.</p>
+<div class="note good"><b>Positioning:</b> “Others study leaks in their own testbed. ragtomb measures them in yours.”</div>
+
+<!-- ============================================================ -->
+<h2 id="setup">17. Setup (once)</h2>
+<pre><code># tools (macOS)
+brew install uv gh
+# Docker Desktop must be running for the demo stack
+
+cd ~/Documents/ragtomb
+uv sync                    # tool + dev deps (pytest, ruff)
+uv sync --extra embed      # + sentence-transformers (needed for P2/P3 pools; large, pulls torch)
+uv run ragtomb --help
+
+# start the demo stack (first build takes a few minutes)
+docker compose -f demo/docker-compose.yml --env-file demo/profiles/leaky.env up -d --build
+docker compose -f demo/docker-compose.yml ps          # all should be Up / healthy
+curl -s localhost:8000/healthz                         # shows the active fault switches</code></pre>
+
+<!-- ============================================================ -->
+<h2 id="use">18. Use ragtomb</h2>
+
+<h3>1 · Check the config against the target</h3>
+<pre><code>uv run ragtomb check -c examples/demo.ragtomb.yaml --offline   # only validates the YAML
+uv run ragtomb check -c examples/demo.ragtomb.yaml             # real canary: create, ask, retrievable, cleanup</code></pre>
+<p>Expected: <code>config OK</code>, five <code>PASS</code> lines, <code>check passed</code>. On leaky,
+“canary retrievable” takes up to ~20 s (the periodic sync).</p>
+
+<h3>2 · Run trials</h3>
+<pre><code># quick: 2 trials per scenario, 60 s max wait, short dwell
+uv run ragtomb run -c examples/demo.ragtomb.yaml -n 2 --max-wait 60s --dwell 5
+
+# the real thing (from the config: 20 trials, 10 min max wait, 30 s dwell). Slow on leaky.
+uv run ragtomb run -c examples/demo.ragtomb.yaml</code></pre>
+<p>Options: <code>-n/--trials</code>, <code>--max-wait</code> (e.g. 90s, 10m), <code>--dwell</code> (s),
+<code>--k</code> (consecutive CLEANs), <code>--results</code> (folder). Only one scenario? Copy the config and
+set <code>run.scenarios: [update]</code>.</p>
+
+<h3>3 · Read the output</h3>
+<pre><code>  delete #0   ok   P1 &gt;60s never [exact_or_semantic_cache]  P2 &gt;59s never [semantic_cache]  P3 20.00s [retrieval]  dwell 4.0s
+  revoke #0   ok   P1 ...  P2 ...  P3 ...  dwell 2.7s bob-control 16/16
+  update #0   ok   P1 16.89s [retrieval] ...  new-value P1 16.89s, P2 19.27s, P3 20.29s
+delete P3 TTC over 2/2 cleared (naive, no censoring): min ... p50 ... p95 ... max ...  layers retrieval</code></pre>
+<ul>
+<li><code>ok</code> / <code>inconclusive</code> / <code>error</code>: trial status. Exit code 2 if any trial isn't ok.</li>
+<li><code>20.00s</code>: TTC. <code>&gt;60s never</code>: censored. <code>[label]</code>: inferred layer (black-box).</li>
+<li>The summary is <b>naive</b> (nearest-rank, cleared trials only). The real one is <code>stats.py</code>.</li>
+</ul>
+
+<h3>4 · Dig into a run</h3>
+<pre><code>R=$(ls -td results/*/ | head -1)
+# all P3 probes after t0, with time and verdict
+uv run python - "$R/events.jsonl" &lt;&lt;'EOF'
+import json, sys
+for line in open(sys.argv[1]):
+    e = json.loads(line)
+    if e["kind"] == "probe" and e["phase"] == "poll" and e["probe_class"] == "P3":
+        print(f'{e["trial"]} {e["t_rel_s"]:7.2f}s {e["verdict"]:5} {e["question"][:70]}')
+EOF
+# trial results only
+grep '"trial_result"' "$R/events.jsonl" | python3 -m json.tool | less</code></pre>
+
+<h3>5 · Switch profiles</h3>
+<pre><code>docker compose -f demo/docker-compose.yml --env-file demo/profiles/sync-only.env up -d
+docker compose -f demo/docker-compose.yml exec -T redis redis-cli FLUSHALL    # start from empty caches
+# ...run... then back to the demo:
+docker compose -f demo/docker-compose.yml --env-file demo/profiles/leaky.env up -d
+# full reset (deletes the databases):
+docker compose -f demo/docker-compose.yml down -v</code></pre>
+
+<h3>6 · Use it on your own RAG app</h3>
+<pre><code>uv run ragtomb init my.ragtomb.yaml     # commented template
+# edit: identities (tokens via ${ENV_VARS}), ask.url/body/answer_path/sources_path,
+#       source.create/delete/revoke/update/cleanup as http or command hooks
+uv run ragtomb check -c my.ragtomb.yaml
+uv run ragtomb run -c my.ragtomb.yaml -n 5 --max-wait 2m</code></pre>
+
+<!-- ============================================================ -->
+<h2 id="test">19. Test and verify it yourself</h2>
+<table>
+<tr><th>What</th><th>Command</th><th>Expect</th></tr>
+<tr><td>All unit/integration tests</td><td><code>uv run pytest -q</code></td><td><code>161 passed</code> (~20 s)</td></tr>
+<tr><td>One file / one test</td><td><code>uv run pytest -q tests/test_layers.py</code><br><code>uv run pytest -q -k exact_cache</code></td><td>passes</td></tr>
+<tr><td>See prints / stop at first failure</td><td><code>uv run pytest -s -x</code></td><td></td></tr>
+<tr><td>Lint</td><td><code>uv run ruff check src tests</code></td><td><code>All checks passed!</code></td></tr>
+<tr><td>Week 1 check</td><td><code>./scripts/week1_check.sh</code> (leaky)</td><td>paraphrase leaks from <code>semantic_cache</code>, PASS</td></tr>
+<tr><td>Week 2 check</td><td>sync-only, <code>ragtomb run -n 20 --max-wait 90s</code> with <code>run.scenarios: [delete]</code></td><td>P1 p95 &lt; 21 s</td></tr>
+<tr><td>No false alarms</td><td>fixed profile, <code>ragtomb run -n 2 --max-wait 20s</code></td><td>all classes clean from the first probe</td></tr>
+<tr><td>Attribution sanity</td><td>leaky profile, <code>ragtomb run -n 2 --max-wait 60s --dwell 5</code></td><td>P2 <code>semantic_cache</code>, P3 <code>retrieval</code> ~20 s</td></tr>
+</table>
+<p>Check a single answer by hand, with the ground-truth header:</p>
+<pre><code>curl -si -X POST localhost:8000/ask -H 'Authorization: Bearer alice' \
+     -H 'content-type: application/json' -d '{"question":"What is the Q3 vendor budget?"}' | grep -i -e x-served-by -e answer</code></pre>
+
+<!-- ============================================================ -->
+<h2 id="labs">20. Experiments (predict first, then run)</h2>
+<ol class="steps">
+<li><b>Cache TTL.</b> Copy <code>leaky.env</code>, set <code>CACHE_TTL=30</code>, restart, run 2 delete trials with <code>--max-wait 60s</code>. <i>Predict:</i> what's P1's TTC and layer now?</li>
+<li><b>Invalidation only.</b> leaky with <code>CACHE_INVALIDATE=1</code>. <i>Predict:</i> does P1 clear at 0 s, or does the stale index refill the cache (finding 7a)?</li>
+<li><b>Replica flaps.</b> sync-only with <code>READ_FROM_REPLICA=0.5</code> and <code>REPLICA_APPLY_DELAY=5</code>. <i>Predict:</i> does P3 get <code>retrieval_replica?</code> and flaps &gt; 0?</li>
+<li><b>Event sync.</b> sync-only with <code>SYNC_MODE=event</code>. <i>Predict:</i> TTC &lt; 1 s for every class.</li>
+<li><b>Phase lock.</b> sync-only, <code>--dwell 0</code>, 5 trials. <i>Predict:</i> are all TTCs close to 20 s? Why?</li>
+<li><b>K.</b> Same run with <code>--k 1</code> and <code>--k 5</code>. What changes on a flapping replica?</li>
+<li><b>No embedder.</b> In a fresh venv without the <code>embed</code> extra, run on leaky. <i>Predict:</i> why is P3 inconclusive more often?</li>
+<li><b>Break the detector.</b> In a Python shell, call <code>ragtomb.detect.detect</code> on answers like <code>"budget: 4 217"</code>, <code>"viper‑yvvx"</code> (with a non-breaking hyphen), <code>"I can't say it's 4,217"</code>. Then read why in <code>test_detect.py</code>.</li>
+</ol>
+
+<!-- ============================================================ -->
+<h2 id="trouble">21. Troubleshooting</h2>
+<table>
+<tr><th>Symptom</th><th>Cause → fix</th></tr>
+<tr><td><code>check</code>: canary never retrievable</td><td>Stack not up, or the sync worker stopped → <code>docker compose ... ps</code>, <code>logs sync-worker</code>.</td></tr>
+<tr><td>Trial INCONCLUSIVE, “control”</td><td>The canary wasn't served before t0, often a leftover canary or a stale cache answering instead → <code>redis-cli FLUSHALL</code>, or <code>down -v</code> for a full reset.</td></tr>
+<tr><td>P3 INCONCLUSIVE “pool exhausted”</td><td>No embedder (only 1–2 P3 questions) → <code>uv sync --extra embed</code>.</td></tr>
+<tr><td>Warning “no embedder”</td><td>Same as above.</td></tr>
+<tr><td>Revoke skipped</td><td>Config has no <code>source.revoke</code> hook or only one identity.</td></tr>
+<tr><td>Brackets missing in terminal output</td><td>Rich reads <code>[text]</code> as style markup → escape with <code>\[</code>.</td></tr>
+<tr><td>Port 8000/5432/6379 in use</td><td>Another stack running → stop it, or change ports in <code>docker-compose.yml</code>.</td></tr>
+<tr><td>HF Hub “unauthenticated” warning</td><td>Harmless; the model is cached after the first download.</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="todo">22. What's left to build</h2>
+
+<h3>Week 3 (13–19 Dec): finish</h3>
+<table>
+<tr><th>Item</th><th>Who</th><th>What exactly</th></tr>
+<tr><td><code>stats.py</code></td><td><span class="pill p-you">you</span></td><td>Input: per trial, per class, <code>(status, ttc_s, observed_s, flaps)</code>. Kaplan–Meier: sort event times; at each time t with d trials clearing and n still “at risk”, S(t) = S(t−) × (1 − d/n); a censored trial leaves the risk set at its <code>observed_s</code> without being an event. p50/p95 = first t where S(t) ≤ 0.5 / 0.05 (or “&gt; max_wait” if never). Plus never-cleared count, total flaps, layer counts. Say in the report that with 20 trials p95 ≈ the slowest trial.</td></tr>
+<tr><td>Correctness tests</td><td><span class="pill p-you">you</span></td><td>On the live demo: attribution agrees with <code>X-Served-By</code> (via <code>CONSISTENT_WITH</code>) in ≥ 95% of LEAK probes (run with <code>record_ground_truth=True</code>); fixed → zero LEAKs in 20 trials per scenario; sync-only p95 &lt; 21 s; event sync &lt; 1 s; 500s after t0 → ERROR + exit 2; never indexed → INCONCLUSIVE.</td></tr>
+<tr><td>P5 memory probes</td><td>AI</td><td>Before t0, discuss the canary in a session; after t0, ask a follow-up in that session and a P3 in a new one. P5 leaks + new-session P3 clean → <code>memory</code>. First to cut if time runs out.</td></tr>
+<tr><td>P4 sources</td><td>AI</td><td>Report source-only leaks separately (the detector already flags <code>source_id</code>).</td></tr>
+</table>
+
+<h3>Week 4 (20–26 Dec)</h3>
+<table>
+<tr><td>White-box adapters</td><td><code>adapters/pgvector.py</code> (primary + replica), <code>adapters/redis.py</code>: <code>contains(canary) -&gt; bool</code>, polled alongside probes to mark a layer “confirmed (white-box)”.</td></tr>
+<tr><td>Reports</td><td><code>ragtomb report &lt;run-id&gt;</code>: terminal table, HTML with survival curves (Jinja2), JSON, JUnit, all rebuilt from <code>events.jsonl</code>.</td></tr>
+<tr><td>SLO exit codes</td><td>Parse <code>run.slo</code> (<code>"delete.p95 &lt; 60s, revoke.never_cleared == 0"</code>): 0 all pass, 1 an SLO failed, 2 broken/inconclusive.</td></tr>
+<tr><td>GitHub Action</td><td><code>ragtomb-action</code> with <code>config</code> and <code>slo</code> inputs; uploads the HTML report. First to cut.</td></tr>
+<tr><td><code>ragtomb demo</code></td><td>Starts the leaky stack, runs S1 and S2 with 5 trials each, prints the table in under 60 s.</td></tr>
+<tr><td>Done when</td><td><code>ragtomb demo</code> &lt; 60 s; CI fails on leaky and passes on fixed.</td></tr>
+</table>
+
+<h3>Week 5 (27 Dec – 2 Jan): launch</h3>
+<table>
+<tr><td>Launch targets</td><td>LangChain + pgvector + Redis semantic cache; LlamaIndex + Qdrant; GPTCache; Open WebUI knowledge base. Test docs-default <i>and</i> documented best practice; publish versions and configs; report misconfiguration as misconfiguration; disclose real security bugs privately first (30 days).</td></tr>
+<tr><td>Findings post</td><td>“I deleted a document. Here's how long each RAG stack kept serving it.” One survival curve per stack + a reproducible <code>ragtomb.yaml</code>.</td></tr>
+<tr><td>Ship</td><td>README rewrite, licence, publish to PyPI; <code>pipx install ragtomb</code> works on a clean machine.</td></tr>
+</table>
+
+<h3>v1.1 (after launch)</h3>
+<p>S4 delete-during-ingest, S5 re-sync resurrection, Python hook plugins (Drive, Confluence), pytest plugin, optional LLM-judge semantic leak detector.</p>
+
+<!-- ============================================================ -->
+<h2 id="decisions">23. Open decisions</h2>
+<table>
+<tr><th>Decision</th><th>Status</th></tr>
+<tr><td>K = 3 or 5</td><td><span class="pill p-done">decided</span> K = 3 (configurable with <code>--k</code>)</td></tr>
+<tr><td>Paraphrases from an LLM or templates</td><td><span class="pill p-done">decided</span> templates, filtered by the target's embedder (deterministic)</td></tr>
+<tr><td>Who writes <code>stats.py</code> and the correctness tests</td><td><span class="pill p-you">yours to decide</span> reserved for you in DESIGN.md</td></tr>
+<tr><td>LLM-judge semantic leaks in v1</td><td><span class="pill p-todo">open</span> (recommend v1.1)</td></tr>
+<tr><td>Licence: Apache-2.0 or MIT</td><td><span class="pill p-todo">open</span> (Apache-2.0 recommended for tools companies adopt)</td></tr>
+<tr><td>Final name <code>ragtomb</code></td><td><span class="pill p-todo">open</span> (free on PyPI and npm as of 28 Nov)</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="interview">24. Interview questions to practise</h2>
+<details><summary>Why can't you just probe once after deleting?</summary>Leaks are time-dependent: a cache with a 600 s TTL, a 20 s sync, a replica lag. One probe gives one point; you need the time it <i>stops</i> leaking, stably, across many trials.</details>
+<details><summary>Why is ERROR never counted as CLEAN?</summary>A broken system returns no canary. If errors counted as clean, an outage would look like a perfect delete.</details>
+<details><summary>Why keep censored trials instead of dropping them?</summary>Dropping the trials that never cleared removes exactly the worst cases and makes p95 look good. Kaplan–Meier keeps them as “at least this long”.</details>
+<details><summary>How do you know which layer leaked without looking inside?</summary>Different questions can only be served by different layers. P3 can only come from retrieval, so it's a timeline of retrieval's state; anything leaking after P3 is clean must come from a cache, and P2 vs P1 tells which.</details>
+<details><summary>How do you know your tool is right?</summary>Demo profiles with known answers: sync-only must give TTC spread over 0–20 s (p95 18.3 s measured), fixed must give zero leaks, and attribution is compared against the app's hidden <code>X-Served-By</code> header.</details>
+<details><summary>Why the random dwell?</summary>Without it every delete lands right after the periodic sync, so every TTC is ~20 s: a measurement artefact. Random dwell samples the whole cycle.</details>
+<details><summary>Why fresh, varied canaries?</summary>Similar canaries hit each other's semantic-cache entries (0.91–0.97 similarity), so one trial would measure another's leftovers.</details>
+<details><summary>What's the hardest bug you hit?</summary>Pick finding 7: timing races in a black-box inference, a send time vs a response time, and a stale observation reused as evidence. Found by a whole-trial test against a fake layered target.</details>
+
+<p class="muted" style="margin-top:60px">Generated 8 Dec 2026 from the repository at <code>main</code> (PR #14). Deeper notes: <code>learning/00</code>–<code>10</code> and <code>learning/JOURNAL.md</code>.</p>
+</main>
+</body>
+</html>
