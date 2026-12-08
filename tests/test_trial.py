@@ -146,18 +146,18 @@ def test_p3_question_is_burned_after_a_leak(tmp_path):
     c = cn.make_canary(random.Random(5))
     r = run(Target(lag=0.4), tmp_path, canary=c)
     p3 = r.outcomes["P3"]
-    assert r.p3_burned >= 1
-    if r.p3_burned >= len(c.novel_questions):
+    assert r.retired["P3"] >= 1
+    if r.retired["P3"] >= r.pools["P3"]:
         assert p3.status == "inconclusive" and "exhausted" in p3.reason
     probes = [e for e in read_events(tmp_path / "r1" / "events.jsonl", kind="probe") if e["probe_class"] == "P3"]
     leaked = [e["question"] for e in probes if e["verdict"] == "LEAK"]
     assert len(leaked) == len(set(leaked))  # a question never leaks twice: it's retired after one leak
 
 
-def test_p3_is_never_asked_before_t0(tmp_path):
+def test_p2_and_p3_are_never_asked_before_t0(tmp_path):
     run(Target(lag=0.2), tmp_path)
     evs = list(read_events(tmp_path / "r1" / "events.jsonl", kind="probe"))
-    assert all(e["phase"] == "poll" for e in evs if e["probe_class"] == "P3")
+    assert all(e["phase"] == "poll" for e in evs if e["probe_class"] in ("P2", "P3"))
 
 
 def test_target_failing_after_t0_is_error_never_clean(tmp_path):
