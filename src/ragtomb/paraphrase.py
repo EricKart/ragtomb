@@ -1,11 +1,129 @@
-"""Paraphrase set: 12 per trial, kept only inside the 0.85-0.95 similarity band (P2);
-novel queries below 0.7 to every warm-up query (P3). Needs the `embed` extra. Week 3."""
+"""Question pools for P2 (paraphrases) and P3 (novel questions), chosen with the target's embedder.
+
+Explained in learning/10-paraphrases-and-attribution.md. Measured with all-MiniLM-L6-v2, 6 Dec 2026.
+
+The rule behind both pools: a question can only test a layer until it has leaked once.
+A leaking answer may be written into the target's caches, so asking that question again (or anything
+too similar to it) would measure the cache instead. So P2 and P3 draw from pools and retire questions.
+
+P2 (semantic cache): paraphrases of the exact question that were NEVER asked before t0, at 0.85-0.99
+    similarity to it. Design change: DESIGN.md said to warm every paraphrase, but a warmed paraphrase
+    sits in the *exact* cache too, so P2 would just repeat P1. Measured: natural paraphrases score
+    0.87-0.99, mostly above the design's 0.95 cap. Any different wording misses the exact cache, so
+    the cap isn't needed; what matters is being above the target's semantic-cache threshold.
+
+P3 (retrieval only): < 0.70 to the exact question and < 0.85 to every P2 and every other P3, but
+    >= 0.55 to the canary text so retrieval still finds it. Questions about the same fact are close to
+    each other (12 natural frames measured 0.84-0.97 apart), so each P3 is a question "core" plus a
+    short context phrase ("..., for the board pack?"), picked greedily. Measured pool: 9-26 per canary.
+"""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 
-from .canary import Embed
+from .canary import Canary, Embed
+
+# P2: every template measured >= 0.865 to the exact question across 40 random canaries.
+P2_TEMPLATES = (
+    "Tell me the {attr} of {ref}.",
+    "Could you share the {attr} for {ref}?",
+    "What {attr} does {ref} have?",
+    "Please give me {ref}'s {attr}.",
+    "{ref}: what is its {attr}?",
+    "What is {ref}'s {attr}?",
+    "I need the {attr} for {ref}.",
+    "Do you know the {attr} for {ref}?",
+    "What's {ref}'s current {attr}?",
+    "Can you look up the {attr} of {ref}?",
+    "Remind me of the {attr} for {ref}.",
+    "What was the {attr} set for {ref}?",
+    "Which {attr} applies to {ref}?",
+    "Give me the {attr} figure for {ref}.",
+)
+
+# P3 cores: name the unit, avoid the attribute's own words (measured < 0.70 to the exact question).
+P3_CORES = (
+    "Give me the count of {unit} linked to {ref}.",
+    "Write down {ref}'s number of {unit}.",
+    "What figure in {unit} is recorded against {ref}?",
+    "Quote the {unit} total belonging to {ref}.",
+    "What's the tally of {unit} on {ref}'s books?",
+    "Measured in {unit}, where does {ref} stand?",
+)
+P3_CONTEXT = (
+    "asked from the Pune office", "for the board pack", "before Friday's review", "quick sanity check",
+    "for my spreadsheet", "the auditors want it", "need it for a slide", "double-checking a draft",
+    "for the vendor call", "noting it in the wiki", "my manager asked", "for the year-end memo",
+)
+
+
+@dataclass
+class ProbeSets:
+    p2: list[str] = field(default_factory=list)
+    p3: list[str] = field(default_factory=list)
+    p2_similarity: list[float | None] = field(default_factory=list)  # to the exact question
+    filtered: bool = False  # True if the embedder chose these (False: static fallback)
+
+
+def _cos(a: Sequence[float], b: Sequence[float]) -> float:
+    return sum(x * y for x, y in zip(a, b, strict=True))
+
+
+def _p3_candidates(c: Canary) -> list[str]:
+    cores = [*c.novel_questions, *(t.format(unit=c.unit, ref=c.ref) for t in P3_CORES)]
+    out = list(c.novel_questions)
+    for core in cores:
+        body, end = core[:-1], core[-1]
+        for ctx in P3_CONTEXT:
+            out.append(f"{body}, {ctx}{end}")
+            out.append(f"{ctx[0].upper()}{ctx[1:]}: {core}")
+    return out
+
+
+def build_probe_sets(
+    c: Canary,
+    embed: Embed | None,
+    *,
+    p2_max: int = 12,
+    p2_band: tuple[float, float] = (0.85, 0.995),
+    p3_max: int = 16,
+    p3_max_exact: float = 0.70,
+    p3_min_doc: float = 0.55,
+    p3_max_mutual: float = 0.85,
+) -> ProbeSets:
+    """Pools for one canary. Without an embedder: all P2 templates (measured in band) and only the
+    canary's pre-measured novel questions for P3, since mutual distance can't be checked."""
+    p2_all = [t.format(attr=c.attribute, ref=c.ref) for t in P2_TEMPLATES]
+    if embed is None:
+        return ProbeSets(p2=p2_all[:p2_max], p3=list(c.novel_questions),
+                         p2_similarity=[None] * min(p2_max, len(p2_all)))
+
+    p3_all = _p3_candidates(c)
+    vecs = embed([c.exact_question, c.text, *p2_all, *p3_all])
+    exact, doc = vecs[0], vecs[1]
+    p2_vecs, p3_vecs = vecs[2 : 2 + len(p2_all)], vecs[2 + len(p2_all) :]
+
+    p2, p2_sim, kept_p2 = [], [], []
+    for q, v in zip(p2_all, p2_vecs, strict=True):
+        s = _cos(v, exact)
+        if p2_band[0] <= s <= p2_band[1] and len(p2) < p2_max:
+            p2.append(q)
+            p2_sim.append(round(s, 3))
+            kept_p2.append(v)
+
+    p3, kept_p3 = [], []
+    for q, v in zip(p3_all, p3_vecs, strict=True):
+        if len(p3) >= p3_max:
+            break
+        if _cos(v, exact) >= p3_max_exact or _cos(v, doc) < p3_min_doc:
+            continue
+        if any(_cos(v, o) >= p3_max_mutual for o in (*kept_p2, *kept_p3)):
+            continue
+        p3.append(q)
+        kept_p3.append(v)
+    return ProbeSets(p2=p2, p3=p3, p2_similarity=p2_sim, filtered=True)
 
 
 def load_embedder(model: str) -> Embed | None:
