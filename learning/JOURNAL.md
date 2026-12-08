@@ -86,16 +86,37 @@ A new search found more related work than the original 17 repos. Details in [07]
 
 ---
 
+## 6–8 Dec · Week 3 part 1: question pools, revoke/update, which layer leaked
+
+- You said "start working on what's next", so the AI built week 3's probe side. Full explanation, with questions, in [10](10-paraphrases-and-attribution.md).
+- **The rule that shaped everything:** *a question can only test a layer until it has leaked once*, because a leaking answer may be written into the caches. So P2 and P3 now come from **pools** (12 P2 and 14–16 P3 per canary, picked with the target's embedder) and questions are **retired** after a leak.
+- **Finding 6, design change:** DESIGN.md said to warm the paraphrases. But a warmed paraphrase sits in the *exact* cache, so P2 would just repeat P1. P2 is now never asked before t0. The P2 band was widened to 0.85–0.995 because real paraphrases measured 0.87–0.99.
+- **Finding 7, two traps:** (a) *invalidate-then-refill*: a cache that's invalidated on delete gets refilled from a stale index on the next miss. (b) *the send-time race*: deciding "was retrieval already clean?" when a P2 response *arrived* let a slow response see a newer P3 verdict. Fixed by judging at *send* time.
+- **Attribution bug caught by a test:** P1 came out "exact or semantic cache" in a test with only an exact cache. A P2 leak that *retrieval* had served was being read as semantic-cache evidence. Fix: a P2 leak counts only if retrieval was clean when it was sent.
+- **Live validation, all three demo profiles:**
+
+  | Profile | P1 | P2 | P3 | Control B (revoke) |
+  |---|---|---|---|---|
+  | leaky | never cleared, `exact_or_semantic_cache` | never cleared, `semantic_cache` | ~20 s, `retrieval` | 30/30 |
+  | sync-only | 17–19 s, `retrieval` | ~19 s, `retrieval` | ~20 s, `retrieval` | 16/16 |
+  | fixed | clean from first probe | clean | clean | 10/10 |
+
+  Delete, revoke and update all ran. Update showed the new value at the same moment the old one disappeared (no "neither" window in the demo).
+- Still open in week 3: `stats.py` (Kaplan–Meier), correctness tests against `X-Served-By`, P5 memory probes. The first two are yours unless you hand them over.
+
+---
+
 ## Where we are vs the whole project
 
-| Part | Who | Status (6 Dec) |
+| Part | Who | Status (8 Dec) |
 |---|---|---|
 | Design doc, demo stack, week 1 check | AI | ✅ done |
 | Config, CLI shell, canary, hooks, probes, events, `check` | AI | ✅ done (~1,070 lines of code, 36 tests) |
 | `detect.py` | AI (at your request) | ✅ done, 72 tests |
 | `schedule.py`, `trial.py` | AI (at your request) | ✅ done; week 2 check passed |
-| `ragtomb run` (delete scenario) | AI | ✅ done |
-| Paraphrases (P2), P4, P5, attribution, S2 revoke, S3 update | AI + you | ⬜ week 3 |
+| `ragtomb run` (delete, revoke, update) | AI | ✅ done |
+| P2/P3 pools, attribution, S2 revoke, S3 update | AI (at your request) | ✅ done, live-checked on 3 profiles |
+| P4, P5 memory probes | AI | ⬜ week 3 |
 | `stats.py` (survival curve, p50/p95) | you | ⬜ week 3 |
 | Correctness tests vs `X-Served-By` | you | ⬜ week 3 |
 | White-box adapters, HTML/JUnit report, SLO exit codes, GitHub Action, `ragtomb demo` | AI | ⬜ week 4 |

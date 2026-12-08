@@ -16,6 +16,7 @@ These notes explain what we are building, why each piece exists, and the concept
 | 7 | [07-landscape-and-positioning.md](07-landscape-and-positioning.md) | Who else works on this, what is still unique to ragtomb, how to position it |
 | 8 | [08-the-leak-detector.md](08-the-leak-detector.md) | How `detect.py` decides LEAK/CLEAN/ERROR: normalisation, token regex, number parsing, S3 rule, and the P3 template bug it found |
 | 9 | [09-timing-engine.md](09-timing-engine.md) | The trial state machine, probe schedule, exact TTC rules, how findings 3 and 4 were resolved, and `ragtomb run` |
+| 10 | [10-paraphrases-and-attribution.md](10-paraphrases-and-attribution.md) | P2/P3 question pools, when to retire a question, black-box layer attribution, revoke and update |
 | — | [JOURNAL.md](JOURNAL.md) | Dated log of everything we did and decided, and why. Start here to catch up |
 
 ## How to use these notes
@@ -29,7 +30,7 @@ These notes explain what we are building, why each piece exists, and the concept
 | Week | Status | Walkthrough |
 |---|---|---|
 | 1: design doc, skeleton, leaky demo stack | **Done** 30 Nov: `week1_check.sh` passes 3/3 (after 3 fixes) | [01-week1-walkthrough.md](01-week1-walkthrough.md) |
-| 2: canary, leak detector, trial state machine, timing | In progress. Plumbing + `detect.py` done (AI, at your request); you write `schedule.py`, `trial.py` | [06-week2-plumbing-and-findings.md](06-week2-plumbing-and-findings.md) |
-| 3: paraphrases, P4/P5, attribution, statistics, S2, S3 | Not started | — |
+| 2: canary, leak detector, trial state machine, timing | **Done** 6 Dec: 20 trials, P1 p95 18.3 s (< 21 s) | [09-timing-engine.md](09-timing-engine.md) |
+| 3: paraphrases, P4/P5, attribution, statistics, S2, S3 | In progress. P2/P3 pools, attribution, revoke, update done; `stats.py`, correctness tests, P5 open | [10-paraphrases-and-attribution.md](10-paraphrases-and-attribution.md) |
 | 4: white-box adapters, reports, SLO exit codes, `ragtomb demo` | Not started | — |
 | 5: launch targets, findings post, PyPI | Not started | — |
