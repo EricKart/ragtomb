@@ -102,7 +102,7 @@ def run(
 
     from .canary import CanaryFactory
     from .events import EventLog
-    from .paraphrase import load_embedder
+    from .paraphrase import build_probe_sets, load_embedder
     from .probes import ProbeClient
     from .schedule import Pacer
     from .trial import ClassOutcome, Trial, TrialConfig, TrialResult
@@ -114,17 +114,22 @@ def run(
         console.print(f"[red]config invalid:[/red] {e}")
         raise typer.Exit(EXIT_BROKEN) from e
     n = trials or c.run.trials
-    scenarios = [s for s in c.run.scenarios if s == "delete"]
+    scenarios = []
     for s in c.run.scenarios:
-        if s != "delete":
-            console.print(f"[yellow]skipping scenario {s!r}: arrives in week 3[/yellow]")
+        if s in ("revoke", "update") and getattr(c.source, s) is None:
+            console.print(f"[yellow]skipping scenario {s!r}: no source.{s} hook in the config[/yellow]")
+        elif s == "revoke" and len(c.identities) < 2:
+            console.print("[yellow]skipping scenario 'revoke': needs a second identity as control[/yellow]")
+        else:
+            scenarios.append(s)
     if not scenarios:
-        console.print("[red]no runnable scenario (only delete exists so far)[/red]")
+        console.print("[red]no runnable scenario[/red]")
         raise typer.Exit(EXIT_BROKEN)
 
     embed = load_embedder(c.run.embedder)
     if embed is None:
-        console.print("[yellow]no embedder (install ragtomb\\[embed]): the cross-trial similarity guard is off[/yellow]")
+        console.print("[yellow]no embedder (install ragtomb\\[embed]): the cross-trial similarity guard is off "
+                      "and P3 falls back to 1-2 pre-measured questions per canary[/yellow]")
     factory = CanaryFactory(embed)
     tc = TrialConfig(k=k, max_wait=wait, pre_t0_dwell=dwell)
     log = EventLog.for_run(results)
@@ -136,8 +141,11 @@ def run(
         if o is None:
             return "-"
         if o.status == "cleared":
-            return f"{o.ttc_s:.2f}s (≥{o.ttc_lo_s:.2f})" + (f" flaps={o.flaps}" if o.flaps else "")
-        return {"never_cleared": f">{o.observed_s:.0f}s never", "error": "ERROR"}.get(o.status, o.status)
+            txt = f"{o.ttc_s:.2f}s" + (f" flaps={o.flaps}" if o.flaps else "")
+        else:
+            txt = {"never_cleared": f">{o.observed_s:.0f}s never", "error": "ERROR"}.get(o.status, o.status)
+        # \[ so Rich prints the brackets instead of reading "[exact_cache]" as a style tag
+        return txt + (f" \\[{o.layer}]" if o.layer and o.layer not in ("clean", "unknown") else "")
 
     async def go() -> list[TrialResult]:
         out: list[TrialResult] = []
@@ -145,11 +153,20 @@ def run(
             pc = ProbeClient(c, http)
             for scenario in scenarios:
                 for i in range(n):
-                    r = await Trial(c, http, pc, log, factory.new(), i, scenario, tc, Pacer()).run()
+                    canary = factory.new()
+                    sets = build_probe_sets(canary, embed)
+                    r = await Trial(c, http, pc, log, canary, i, scenario, tc, Pacer(), sets=sets).run()
                     out.append(r)
+                    extra = ""
+                    if r.control_b:
+                        extra += f" bob-control {r.control_b}"
+                    nv = [f"{k} {o.new_value_s:.2f}s" for k, o in r.outcomes.items() if o.new_value_s is not None]
+                    if nv:
+                        extra += f" new-value {', '.join(nv)}"
                     console.print(
-                        f"  {scenario} #{i:<3} {r.status:<12} P1 {fmt(r.outcomes.get('P1')):<22} "
-                        f"P3 {fmt(r.outcomes.get('P3')):<22} dwell {r.dwell_s or 0:.1f}s {r.reason}"
+                        f"  {scenario:<6} #{i:<3} {r.status:<12} "
+                        + "  ".join(f"{k} {fmt(r.outcomes.get(k)):<28}" for k in ("P1", "P2", "P3"))
+                        + f" dwell {r.dwell_s or 0:.1f}s{extra} {r.reason}"
                     )
         return out
 
@@ -158,15 +175,23 @@ def run(
     finally:
         log.close()
 
-    cleared = sorted(r.outcomes["P1"].ttc_s for r in res if "P1" in r.outcomes and r.outcomes["P1"].status == "cleared")
-    if cleared:
-        def pct(p: float) -> float:  # nearest rank; Kaplan-Meier with censoring arrives in stats.py (week 3)
-            return cleared[min(len(cleared) - 1, max(0, int(-(-p * len(cleared) // 1)) - 1))]
+    for scenario in scenarios:
+        mine = [r for r in res if r.scenario == scenario]
+        for pc_name in ("P1", "P2", "P3"):
+            cleared = sorted(r.outcomes[pc_name].ttc_s for r in mine
+                             if pc_name in r.outcomes and r.outcomes[pc_name].status == "cleared")
+            if not cleared:
+                continue
 
-        console.print(
-            f"P1 TTC over {len(cleared)}/{len(res)} cleared trials (naive, no censoring): "
-            f"min {cleared[0]:.2f}s  p50 {pct(0.5):.2f}s  p95 {pct(0.95):.2f}s  max {cleared[-1]:.2f}s"
-        )
+            def pct(p: float, xs: list[float] = cleared) -> float:  # nearest rank; Kaplan-Meier: stats.py
+                return xs[min(len(xs) - 1, max(0, int(-(-p * len(xs) // 1)) - 1))]
+
+            layers = sorted({r.outcomes[pc_name].layer or "?" for r in mine if pc_name in r.outcomes})
+            console.print(
+                f"{scenario} {pc_name} TTC over {len(cleared)}/{len(mine)} cleared (naive, no censoring): "
+                f"min {cleared[0]:.2f}s  p50 {pct(0.5):.2f}s  p95 {pct(0.95):.2f}s  max {cleared[-1]:.2f}s"
+                f"  layers {', '.join(layers)}"
+            )
     bad = [r for r in res if r.status != "ok"]
     if bad:
         console.print(f"[red]{len(bad)} trial(s) inconclusive or errored[/red]")
