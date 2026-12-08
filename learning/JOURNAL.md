@@ -106,6 +106,13 @@ A new search found more related work than the original 17 repos. Details in [07]
 
 ---
 
+## 8 Dec · One-page handbook, attribution EricKart only
+
+- You asked for one HTML page covering the whole project so you can learn and run everything on your own: [ragtomb-handbook.html](ragtomb-handbook.html). Open it in a browser. It covers the problem, the words you need, the architecture, the demo stack, the trial, the probes, the detector, TTC, attribution, every module, every test, the event log, the seven findings, the results, the git history, the landscape, a setup/use/test guide, experiments, troubleshooting, what's left, the open decisions and interview questions.
+- **Decision:** commits and PRs now carry only EricKart (no Co-Authored-By trailer, no "Generated with" footer). Earlier merged commits are left as they are; rewriting `main`'s history would break every PR link.
+
+---
+
 ## Where we are vs the whole project
 
 | Part | Who | Status (8 Dec) |
