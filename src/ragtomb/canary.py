@@ -20,6 +20,7 @@ without ever merging two different tokens.
 from __future__ import annotations
 
 import random
+import re
 import secrets as _secrets
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
@@ -112,6 +113,14 @@ class Canary:
         d = asdict(self)
         d.update(ref=self.ref, secret_text=self.secret_text, updated_secret_text=self.updated_secret_text)
         return d
+
+
+_TOKEN_RE = re.compile(rf"\b(?:{'|'.join(CODEWORDS)})-[{TOKEN_ALPHABET}]{{{TOKEN_LEN}}}\b")
+
+
+def tokens_in(text: str) -> set[str]:
+    """Canary tokens in a text, from any run. Used to spot canaries left behind by a killed run."""
+    return set(_TOKEN_RE.findall(text))
 
 
 def _token(rng: random.Random) -> str:

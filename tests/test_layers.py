@@ -77,7 +77,7 @@ class LayeredTarget:
                 self.change, self.changed = "delete", now
             return httpx.Response(200, json={})
         user = req.headers["authorization"].split()[1]
-        q = json.loads(req.content)["question"]
+        q = self.last_q = json.loads(req.content)["question"]
         if q in self.exact and now - self.exact[q][0] < self.exact_ttl:
             return self._ok(q, "exact_cache", self.exact[q][1])
         if q in self.family:
@@ -100,21 +100,27 @@ TC = TrialConfig(k=3, max_wait=4.0, min_observe=1.5, index_timeout=0.5, index_po
                  tiers=((float("inf"), 0.05),), jitter=0.1, max_backoff=0.2, control_b_every=0.1)
 
 
-def run(tmp_path, scenario="delete", **target_kw):
+def trial_for(tmp_path, target_cls=LayeredTarget, scenario="delete", tc=TC, n_p3=12, **target_kw):
+    """(async function that runs one trial, its target)."""
     c = cn.make_canary(random.Random(11))
     sets = build_probe_sets(c, None)
     # Give P3 a pool of distinct "novel" questions (the static fallback has only 1-2).
-    sets.p3 = [f"{q} (variant {i})" for i in range(12) for q in c.novel_questions][:12]
-    target = LayeredTarget({c.exact_question, *sets.p2}, **target_kw)
+    sets.p3 = [f"{q} (variant {i})" for i in range(n_p3) for q in c.novel_questions][:n_p3]
+    target = target_cls({c.exact_question, *sets.p2}, **target_kw)
 
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(target)) as http:
             with EventLog.for_run(tmp_path, "r1") as log:
-                t = Trial(CFG, http, ProbeClient(CFG, http), log, c, 0, scenario, TC,
+                t = Trial(CFG, http, ProbeClient(CFG, http), log, c, 0, scenario, tc,
                           Pacer(max_in_flight=4, max_rate=1000), random.Random(2), sets)
                 return await t.run()
 
-    return anyio.run(go), target, c
+    return go, target
+
+
+def run(tmp_path, scenario="delete", **target_kw):
+    go, target = trial_for(tmp_path, scenario=scenario, **target_kw)
+    return anyio.run(go), target, cn.make_canary(random.Random(11))
 
 
 def test_exact_cache_attribution(tmp_path):
