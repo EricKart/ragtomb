@@ -120,11 +120,20 @@ A new search found more related work than the original 17 repos. Details in [07]
 - Every experiment in the guide was run live, and that corrected one answer. **New limitation:** with reads split 50/50 between the primary and a replica that is 10 s behind, all 4 trials were INCONCLUSIVE (positive control 1-3 of 5). INDEX_WAIT accepts one lucky hit, then CONTROL lands on the stale replica. Proposed fix, not built: require several hits in a row.
 - Also measured: `CACHE_INVALIDATE=1` alone doesn't help. The stale index refills the cache, and P1 never cleared in 45 s.
 
+## 16 Dec (later) · Slow replicas can be measured (findings 8 and 9)
+
+- The limitation above is fixed. A new **SETTLE** state waits until the canary is found steadily: 8 exact hits in a row, then 4 novel questions no cache can answer. See [09](09-timing-engine.md).
+- **Finding 8** was worse than "INCONCLUSIVE": with caches on, trials passed and P3 could report a *false clean*, because the document had not reached the replica yet.
+- **Finding 9**, found by running the fix live: with no caches at all, leaks were blamed on caches, because one lucky P3 CLEAN counted as proof. See [10](10-paraphrases-and-attribution.md).
+- **A leftover canary** from a run killed on 6 Dec was still in the demo and had contaminated some of the replica experiments, including the 4-trial result above. It was deleted and everything was measured again. Trials now name a leftover canary when it blocks them.
+- **Live, 19 trials, all completed:** slow replica with caches 6/6, without caches 6/6 (P3 cleared in 10–31 s, never blamed on a cache), sync-only 3/3 `retrieval`, fixed 2/2 clean, leaky 2/2 cache labels.
+- **New known limit:** one failed request late in a trial breaks the clean run and can inflate TTC (28 s reported, last leak at 9 s). Tests: 161 → 174.
+
 ---
 
 ## Where we are vs the whole project
 
-| Part | Who | Status (8 Dec) |
+| Part | Who | Status (16 Dec) |
 |---|---|---|
 | Design doc, demo stack, week 1 check | AI | ✅ done |
 | Config, CLI shell, canary, hooks, probes, events, `check` | AI | ✅ done (~1,070 lines of code, 36 tests) |
@@ -132,6 +141,7 @@ A new search found more related work than the original 17 repos. Details in [07]
 | `schedule.py`, `trial.py` | AI (at your request) | ✅ done; week 2 check passed |
 | `ragtomb run` (delete, revoke, update) | AI | ✅ done |
 | P2/P3 pools, attribution, S2 revoke, S3 update | AI (at your request) | ✅ done, live-checked on 3 profiles |
+| SETTLE and flapping-safe attribution (slow replicas) | AI | ✅ done, 19 live trials |
 | P4, P5 memory probes | AI | ⬜ week 3 |
 | `stats.py` (survival curve, p50/p95) | you | ⬜ week 3 |
 | Correctness tests vs `X-Served-By` | you | ⬜ week 3 |

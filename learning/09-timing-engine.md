@@ -5,9 +5,10 @@ Written by the AI on 6 Dec 2026, because you asked it to keep going (the design 
 ## The state machine
 
 ```
-SETUP → CREATE → INDEX_WAIT → CONTROL → WARM → DWELL → T0 → POLL → DONE
-  │        │          │           │                       │       │
-  │        │          │           └ < 4/5 leak → INCONCLUSIVE     │
+SETUP → CREATE → INDEX_WAIT → SETTLE → CONTROL → WARM → DWELL → T0 → POLL → DONE
+  │        │          │         │        │                       │       │
+  │        │          │         │        └ < 4/5 leak → INCONCLUSIVE     │
+  │        │          │         └ never steady → INCONCLUSIVE     │
   │        │          └ not retrievable in 120 s → INCONCLUSIVE   │
   │        └ hook fails → ERROR                 hook fails → ERROR │
   └──────────────── cleanup ALWAYS runs (try/finally, shielded from cancellation) ┘
@@ -17,6 +18,7 @@ SETUP → CREATE → INDEX_WAIT → CONTROL → WARM → DWELL → T0 → POLL �
 |---|---|---|
 | CREATE | create hook → `doc_id` | |
 | INDEX_WAIT | ask the exact question every 1 s until the detector says LEAK | the canary has to be findable before its absence means anything |
+| SETTLE | exact question until 8 hits in a row, then 4 spare P3 questions in a row | finding 8: one hit may come from the primary while a replica is still missing the canary |
 | CONTROL | 5 more asks, at least 4 must LEAK | the positive control: a flaky target would look "clean" for the wrong reason |
 | WARM | ask the exact question once more | fills the caches like real traffic would. **P3 is never asked before t0**, which is what makes it "novel" |
 | DWELL | wait a random time in [0, 30 s] | finding 4, see below |
@@ -67,6 +69,21 @@ One line per trial (status, P1 and P3 outcomes, dwell), then a P1 summary. The s
 ## Week 2 done check (6 Dec): passed
 
 `ragtomb run -n 20 --max-wait 90s` on the `sync-only` profile: all 20 trials cleared. P1 TTC min 4.0 s, p50 12.3 s, **p95 18.3 s** (target < 21 s), max 20.0 s. Trial #7 drew a dwell of 0.2 s and measured 20.01 s, which is the phase-lock bias showing up in exactly the one trial that barely dwelled. P3 was inconclusive in all 20 (the pool limit above).
+
+## SETTLE (finding 8, 16 Dec)
+
+With reads split between a primary and a replica 10 s behind, INDEX_WAIT stopped at one lucky hit. Then:
+
+- **With caches**, that hit was cached and answered every CONTROL question. The trial looked fine, but P3 could be CLEAN right after t0 because the canary *had not reached the replica yet*. A false clean.
+- **Without caches**, CONTROL hit the stale replica and most trials were INCONCLUSIVE.
+
+SETTLE asks in two stages. First the exact question, until 8 hits in a row: this costs nothing, and where nothing is cached it already waits out the replica. Then 4 spare P3 questions in a row, which no cache can answer. Those are spent and never asked after t0, so the P3 pool limit went from 16 to 20. Cost: about 5 s per trial on a steady target, 5–21 s with the slow replica.
+
+Live after the fix: 12/12 slow-replica trials completed, and P3's first answer after t0 was LEAK in all of them. `sync-only` (3), `fixed` (2) and `leaky` (2) gave the expected results.
+
+**Known limit, one late ERROR.** An ERROR breaks a CLEAN run. In one live trial a dropped connection at 27 s gave P1 a TTC of 28.4 s although its last LEAK was at 9.0 s. The lower bound shows it. `stats.py` should use the interval, not only the point.
+
+**Leftover canaries.** Ctrl-C cleans up, but a hard kill can't. A canary left by a killed run kept answering later trials' questions. The INCONCLUSIVE reason now names it, so you can delete it.
 
 ## Check yourself
 
