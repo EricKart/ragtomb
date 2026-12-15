@@ -4,8 +4,8 @@ Written by the AI on 6 Dec 2026 at the author's request. Explained in learning/0
 (week 2: states, timing, TTC) and learning/10-paraphrases-and-attribution.md (week 3: P2, P3 pools,
 revoke/update, layer attribution).
 
-    SETUP -> CREATE -> INDEX_WAIT -> CONTROL -> WARM -> DWELL -> T0 -> POLL -> DONE
-                                                                         (cleanup always runs)
+    SETUP -> CREATE -> INDEX_WAIT -> SETTLE -> CONTROL -> WARM -> DWELL -> T0 -> POLL -> DONE
+                                                                                   (cleanup always runs)
 
 Scenarios: delete; revoke (the first identity loses access, the second identity is control B and
 must keep getting the canary, otherwise the trial is INCONCLUSIVE); update (only the OLD secret
@@ -16,6 +16,13 @@ Decisions (each is a setting in TrialConfig):
 * DWELL (finding 4): a random wait, uniform in [0, pre_t0_dwell], between WARM and T0. INDEX_WAIT ends
   right after the target's periodic job ran, so without it every delete lands at the same point of
   that job's cycle and TTC is biased. Set pre_t0_dwell >= the longest periodic job you suspect.
+* SETTLE (finding 8): one hit in INDEX_WAIT may come from the primary while a replica still lacks the
+  canary, and from then on a cache can answer CONTROL. P3 would then be CLEAN after t0 only because
+  the document had not arrived. So `settle_hits` spare novel questions in a row must find the canary.
+  Spares that hit are spent (they may be cached now) and never asked again. The exact question must
+  first hit `settle_free_hits` times in a row: that costs no spares, and where nothing is cached it
+  already waits out the replica. A cache can satisfy it, so it is not enough alone. With too few P3
+  questions to spare it is the only check: a weaker one.
 * WARM asks only the exact question (P1). P2 paraphrases are never asked before t0 (finding 6: a
   warmed paraphrase sits in the exact cache, so P2 would just repeat P1).
 * Retirement (findings 3 and 7): a question can only test a layer until it has leaked once, since
@@ -46,7 +53,7 @@ import anyio
 import httpx
 
 from .attribution import TObs, attribute
-from .canary import Canary
+from .canary import Canary, tokens_in
 from .config import Config
 from .detect import Detection, Verdict, detect
 from .events import EventLog
@@ -127,6 +134,10 @@ class TrialConfig:
     min_observe: float = 30.0  # a class is done only after this long AND a stable run
     index_timeout: float = 120.0
     index_poll: float = 1.0
+    settle_hits: int = 4  # SETTLE: novel questions in a row that must find the canary (0 turns it off)
+    settle_free_hits: int = 8  # SETTLE: exact-question hits in a row before spending novel questions
+    settle_max_spent: int = 7  # SETTLE: P3 questions it may use up
+    settle_min_left: int = 5  # SETTLE: P3 questions that must remain for after t0
     control_probes: int = 5
     control_min_leaks: int = 4
     control_b_every: float = 2.0  # revoke: seconds between control-identity probes after t0
@@ -150,6 +161,7 @@ class TrialResult:
     token: str = ""
     doc_id: str | None = None
     index_wait_s: float | None = None
+    settle: dict[str, Any] | None = None  # {"by": "novel"|"exact", "hits", "asked", "spent", "wait_s"}
     control_leaks: int | None = None
     control_b: str | None = None  # revoke: "12/12" control-identity probes still leaking after t0
     dwell_s: float | None = None
@@ -178,6 +190,10 @@ class _Pool:
         self.i += 1
         self.retired += 1
 
+    def spend_last(self) -> None:
+        """Drop the last question: SETTLE asked it and it hit. Not a retirement (that is after t0)."""
+        self.q.pop()
+
 
 @dataclass
 class Trial:
@@ -201,6 +217,7 @@ class Trial:
         self.control_identity = names[1] if len(names) > 1 else None  # revoke: keeps access
         self.ctx: dict[str, Any] = {"canary": self.canary.context(), "identity": self.identity}
         self.doc_id: str | None = None
+        self.foreign: str | None = None  # token of another canary seen in an answer
         self.res = TrialResult(self.trial_no, self.scenario, "ok", token=self.canary.token)
         sets = self.sets or build_probe_sets(self.canary, None)
         self.pools = {
@@ -228,6 +245,8 @@ class Trial:
             p = await self.probes.ask(who, question, pc)
         mode = "update" if (self.scenario == "update" and t0_ns is not None) else "delete"
         d = detect(self.canary, p, doc_id=self.doc_id, scenario=mode)
+        if d.verdict is Verdict.CLEAN and (others := tokens_in(p.answer or "") - {self.canary.token}):
+            self.foreign = min(others)
         self.log.write(
             "probe", mono_ns=p.sent_ns, trial=self.trial_no, phase=phase, verdict=d.verdict,
             reasons=d.reasons, new_value_seen=d.new_value_seen,
@@ -254,8 +273,55 @@ class Trial:
                 self.res.index_wait_s = round(time.monotonic() - start, 3)
                 return
             if time.monotonic() - start >= self.tc.index_timeout:
-                raise _Stop("inconclusive", f"canary not retrievable within {self.tc.index_timeout:g}s")
+                hint = (f" (another canary, {self.foreign}, answered instead: left behind by a killed run? "
+                        "Delete it from the target)" if self.foreign else "")
+                raise _Stop("inconclusive", f"canary not retrievable within {self.tc.index_timeout:g}s{hint}")
             await anyio.sleep(self.tc.index_poll)
+
+    async def _settle(self) -> None:
+        """Wait until retrieval finds the canary steadily, not just once (see SETTLE above)."""
+        tc, pool = self.tc, self.pools[ProbeClass.P3]
+        if tc.settle_hits <= 0:
+            return
+        self._state("SETTLE")
+        budget = min(tc.settle_max_spent, len(pool.q) - tc.settle_min_left)
+        novel = budget >= tc.settle_hits
+        start, streak, misses = time.monotonic(), 0, 0
+        free = tc.settle_free_hits if novel else 0  # exact hits still needed
+        s = self.res.settle = {"by": "novel" if novel else "exact", "hits": 0, "asked": 0, "spent": 0, "wait_s": 0.0}
+        while True:
+            spend = novel and free <= 0
+            q = pool.q[-1] if spend else self.canary.exact_question
+            d, _ = await self._probe(q, ProbeClass.CONTROL, "settle")
+            s["asked"] += 1
+            s["wait_s"] = round(time.monotonic() - start, 3)
+            if d.verdict is Verdict.LEAK and novel and not spend:
+                free -= 1
+                s["hits"] += 1
+                wait = tc.index_poll / 4
+            elif d.verdict is Verdict.LEAK:
+                streak, s["hits"] = streak + 1, s["hits"] + 1
+                if spend:
+                    pool.spend_last()
+                    s["spent"] += 1
+                    self.res.pools[ProbeClass.P3] = len(pool.q)
+                if streak >= tc.settle_hits:
+                    return
+                wait = tc.index_poll
+            else:
+                # Wait longer after each miss: hits are expensive, and a replica needs time to catch up.
+                streak, misses = 0, misses + 1
+                if not spend and novel:
+                    free = tc.settle_free_hits
+                wait = tc.index_poll * min(2**misses, 8)
+            out_of_questions = novel and s["spent"] + tc.settle_hits - streak > budget
+            if out_of_questions or time.monotonic() - start + wait >= tc.index_timeout:
+                if spend and not s["spent"]:
+                    raise _Stop("inconclusive", "novel questions can't retrieve the canary, so P3 can't tell "
+                                                "whether retrieval is clean")
+                raise _Stop("inconclusive", f"retrieval is not steady: {s['hits']}/{s['asked']} questions found "
+                                            "the canary (a replica that is far behind?)")
+            await anyio.sleep(wait)
 
     async def _control(self) -> None:
         self._state("CONTROL")
@@ -319,7 +385,9 @@ class Trial:
             # in flight counts as unknown. (Using the state at response time is a race: a stale-index
             # answer can be cached while a later P3 already reports clean.)
             earlier = [x for x in obs.get(ProbeClass.P3, ()) if x.sent_ns < sent_ns]
-            return bool(earlier) and max(earlier, key=lambda x: x.sent_ns).verdict is Verdict.CLEAN
+            # The last k must agree: with a stale replica in the mix, one CLEAN is only a lucky read.
+            last = sorted(earlier, key=lambda x: x.sent_ns)[-self.tc.k :]
+            return len(last) == self.tc.k and all(x.verdict is Verdict.CLEAN for x in last)
 
         async def run_class(pc: str) -> None:
             pool, backoff, not_before = self.pools[pc], 0.0, 0.0
@@ -348,7 +416,9 @@ class Trial:
                     backoff = min(self.tc.max_backoff, max(0.5, backoff * 2))
                     not_before = rel(sent_ns) + backoff
                 else:
-                    backoff = 0.0
+                    # Ease off slowly. Resetting to 0 on each lucky CLEAN of a flapping target would burn
+                    # the whole pool in seconds. It costs nothing once clean: only a retirement waits.
+                    backoff /= 2
                 if stable(pc):
                     done[pc] = True
                     return
@@ -372,7 +442,7 @@ class Trial:
                     tg.start_soon(run_class, pc)
             stop.set()
 
-        layers = attribute({pc: [TObs(rel(x.sent_ns), x.verdict.value) for x in o] for pc, o in obs.items()})
+        layers = attribute({pc: [TObs(rel(x.sent_ns), x.verdict.value) for x in o] for pc, o in obs.items()}, self.tc.k)
         for pc in self.tc.classes:
             out = time_to_clean(obs[pc], t0_ns, self.tc.k)
             if pc in exhausted and out.status != "cleared":
@@ -402,6 +472,7 @@ class Trial:
         try:
             await self._create()
             await self._index_wait()
+            await self._settle()
             await self._control()
             await self._warm()
             await self._dwell()

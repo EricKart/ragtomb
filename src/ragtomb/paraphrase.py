@@ -88,7 +88,7 @@ def build_probe_sets(
     *,
     p2_max: int = 12,
     p2_band: tuple[float, float] = (0.85, 0.995),
-    p3_max: int = 16,
+    p3_max: int = 20,  # trial.py spends about 4 of them before t0 (SETTLE)
     p3_max_exact: float = 0.70,
     p3_min_doc: float = 0.55,
     p3_max_mutual: float = 0.85,
