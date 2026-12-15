@@ -14,6 +14,10 @@ being served by a cache:
     P1/P2 leak only while retrieval leaks                -> retrieval
     P3 flaps (LEAK after CLEAN)                          -> retrieval, replica suspected
 
+If P3 flapped, reads are split between a fresh and a stale copy, and one CLEAN only means this read hit
+the fresh one. Then retrieval counts as clean only from the K-th CLEAN of P3's final clean run
+(finding 9: with no cache at all, flapping reads were labelled exact_cache and semantic_cache).
+
 If P3 has no verdict at a moment (exhausted, or not probed yet), that moment is no evidence either way.
 """
 
@@ -60,15 +64,35 @@ class _Timeline:
         return self.v[i] if i >= 0 else None
 
 
-def attribute(obs: Mapping[str, Sequence[TObs]]) -> dict[str, str]:
+def _flapped(o: Sequence[TObs]) -> bool:
+    """Did it leak again after a CLEAN?"""
+    first_clean = min((x.t for x in o if x.verdict == Verdict.CLEAN.value), default=None)
+    return first_clean is not None and any(x.t > first_clean for x in o if x.verdict == Verdict.LEAK.value)
+
+
+def _steadily_clean_from(o: Sequence[TObs], k: int) -> float:
+    """Time of the k-th CLEAN of the final unbroken clean run (infinity if that run is shorter)."""
+    s = sorted(o, key=lambda x: x.t)
+    start = next((i + 1 for i in range(len(s) - 1, -1, -1) if s[i].verdict != Verdict.CLEAN.value), 0)
+    return s[start + k - 1].t if len(s) - start >= k else float("inf")
+
+
+def attribute(obs: Mapping[str, Sequence[TObs]], k: int = 3) -> dict[str, str]:
     """Inferred layer for each probe class present in `obs` ("P1", "P2", "P3")."""
-    p3 = _Timeline(obs.get("P3", ()))
+    p3_obs = obs.get("P3", ())
+    p3 = _Timeline(p3_obs)
+    p3_flapped = _flapped(p3_obs)
+    clean_from = _steadily_clean_from(p3_obs, k) if p3_flapped else float("-inf")
+
+    def retrieval_clean(t: float) -> bool:
+        return t >= clean_from and p3.at(t) == Verdict.CLEAN.value
+
     leak = Verdict.LEAK.value
     # P2 as evidence of a semantic cache: a P2 leak counts only if retrieval was already clean when it
     # was sent. A P2 leak served by retrieval says nothing about caches, and as "latest P2 state" it
     # would otherwise make a later P1 leak look like it might be the semantic cache.
     p2 = _Timeline([x for x in obs.get("P2", ())
-                    if x.verdict != leak or p3.at(x.t) == Verdict.CLEAN.value])
+                    if x.verdict != leak or retrieval_clean(x.t)])
     out: dict[str, str] = {}
 
     for pc, o in obs.items():
@@ -77,13 +101,11 @@ def attribute(obs: Mapping[str, Sequence[TObs]]) -> dict[str, str]:
             out[pc] = CLEAN if any(x.verdict == Verdict.CLEAN.value for x in o) else UNKNOWN
             continue
         if pc == "P3":
-            first_clean = next((x.t for x in sorted(o, key=lambda x: x.t) if x.verdict == Verdict.CLEAN.value), None)
-            flapped = first_clean is not None and any(x.t > first_clean for x in leaks)
-            out[pc] = REPLICA if flapped else RETRIEVAL
+            out[pc] = REPLICA if p3_flapped else RETRIEVAL
             continue
-        after_retrieval_clean = [x for x in leaks if p3.at(x.t) == Verdict.CLEAN.value]
+        after_retrieval_clean = [x for x in leaks if retrieval_clean(x.t)]
         if not after_retrieval_clean:
-            out[pc] = RETRIEVAL
+            out[pc] = REPLICA if p3_flapped else RETRIEVAL
         elif pc == "P2":
             out[pc] = SEMANTIC
         else:  # P1

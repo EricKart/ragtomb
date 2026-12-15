@@ -52,3 +52,18 @@ def test_uses_the_latest_p3_at_the_time_of_each_leak():
     # P1 leaks at 1-3 s; P3 turns clean at 4 s. No P1 leak happened after retrieval was clean.
     a = attribute({"P1": tl("LLLCCCC"), "P3": tl("LLLCCCC")})
     assert a["P1"] == RETRIEVAL
+
+
+def test_flapping_retrieval_is_not_blamed_on_a_cache():
+    # No cache: every class sees the same split between a fresh primary and a stale replica.
+    a = attribute({"P1": tl("LCLLCLCCCC"), "P2": tl("LLCLLCCCCC"), "P3": tl("LCLCLCCCCC")})
+    assert a == {"P1": REPLICA, "P2": REPLICA, "P3": REPLICA}
+
+
+def test_cache_is_still_found_behind_flapping_retrieval():
+    a = attribute({"P1": tl("LLLLLLLLLLLL"), "P2": tl("LLCLCCCCCCCC"), "P3": tl("LCLCCCCCCCCC")})
+    assert a == {"P1": EXACT, "P2": REPLICA, "P3": REPLICA}
+
+
+def test_flapping_that_never_steadies_is_no_evidence_of_a_cache():
+    assert attribute({"P1": tl("LLLLLLLL"), "P3": tl("LCLCLCLC")})["P1"] == REPLICA
