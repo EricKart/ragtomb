@@ -48,7 +48,7 @@ Quick sanity check: Write down Contract VIPER-YVVX's number of engineers.
 ```
 
 `build_probe_sets()` embeds all candidates once (~0.2 s) and picks greedily, keeping a candidate only if
-it passes all three distance rules against everything already kept. Measured: 12 P2 and 14–16 P3 per
+it passes all three distance rules against everything already kept. Measured: 12 P2 and 10–20 P3 per
 canary. Without an embedder, P3 falls back to the canary's 1–2 pre-measured questions (and is often
 inconclusive, like in week 2).
 
@@ -62,10 +62,11 @@ inconclusive, like in week 2).
   with fresh canary content, so the question is burned.
 - **The send-time race (finding 7).** The first version checked "is retrieval clean?" when the P2
   *response* arrived. A slow P2 response could see a newer P3 CLEAN that arrived in the meantime, even
-  though retrieval was leaking when P2 was *sent*. Fix: use the latest P3 verdict among P3 probes
-  **sent before** this P2 was sent.
+  though retrieval was leaking when P2 was *sent*. Fix: use only P3 probes **sent before** this P2 was
+  sent. Since finding 9 the last K of them must all be CLEAN.
 - **Backoff.** Each retirement doubles a wait (min 0.5 s, capped at `max_backoff`) before that class
   probes again, so a cache the leak may have just filled isn't hit at once by the next question.
+  A CLEAN halves the wait rather than resetting it, so a flapping target can't drain the pool.
 
 Also observed: **invalidate-then-refill.** A target that invalidates its cache on delete but still has a
 stale index will *refill* the cache from that stale index on the next miss. The refilled entry then
@@ -82,7 +83,7 @@ latest P3 verdict at time *t* says whether retrieval was still leaking at *t*.
 |---|---|
 | P3 leaks | `retrieval` |
 | P3 leaks again after it had gone CLEAN | `retrieval_replica?` (a flap: a lagging replica is the usual cause) |
-| P1/P2 leak only while P3 still leaks | `retrieval` |
+| P1/P2 leak only while P3 still leaks | `retrieval` (`retrieval_replica?` if P3 flapped) |
 | P2 leaks while P3 is already CLEAN | `semantic_cache` |
 | P1 leaks while P3 CLEAN, P2 CLEAN | `exact_cache` |
 | P1 leaks while P3 CLEAN, P2 also leaking from a cache | `exact_or_semantic_cache` (can't tell apart from outside) |
@@ -91,6 +92,12 @@ latest P3 verdict at time *t* says whether retrieval was still leaking at *t*.
 Every label is **inferred (black-box)**. The demo's `X-Served-By` header is the ground truth to check
 these against; `CONSISTENT_WITH` in `attribution.py` maps each label to the header values that agree
 with it. Those correctness tests are yours to write.
+
+**Finding 9: one CLEAN is not proof (16 Dec).** With reads split between a clean primary and a stale
+replica, P3 gets lucky CLEANs. The first version trusted the latest P3 verdict, so a system with *no
+cache at all* was labelled `exact_cache` and `semantic_cache`. Now, once P3 has flapped, retrieval counts
+as clean only from the K-th CLEAN of P3's final run. If there is no such run, there is no evidence of a
+cache. The cost: a real cache behind a flapping replica is only named if it outlives the flapping.
 
 **The bug the layered test caught.** P1 kept coming out `exact_or_semantic_cache` when only the exact
 cache existed. Timeline: P2 leaked at 0.25 s (retrieval still leaking, so retrieval served it), P3
