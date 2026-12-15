@@ -113,6 +113,15 @@ A new search found more related work than the original 17 repos. Details in [07]
 
 ---
 
+## 16 Dec · The handbook becomes an interactive bible, and a new limitation
+
+- You asked for deeper concepts, animation and a light/dark switch. [ragtomb-handbook.html](ragtomb-handbook.html) was rewritten: 23 chapters, 9 labs, quizzes, flashcards, saved progress, and a light/dark/system theme. It still works offline as one file.
+- The detector, TTC and attribution labs are JavaScript copies of the Python. They were compared with the real code on 11,000 random cases: 0 differences.
+- Every experiment in the guide was run live, and that corrected one answer. **New limitation:** with reads split 50/50 between the primary and a replica that is 10 s behind, all 4 trials were INCONCLUSIVE (positive control 1-3 of 5). INDEX_WAIT accepts one lucky hit, then CONTROL lands on the stale replica. Proposed fix, not built: require several hits in a row.
+- Also measured: `CACHE_INVALIDATE=1` alone doesn't help. The stale index refills the cache, and P1 never cleared in 45 s.
+
+---
+
 ## Where we are vs the whole project
 
 | Part | Who | Status (8 Dec) |
