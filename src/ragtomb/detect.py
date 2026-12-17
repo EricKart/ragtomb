@@ -6,7 +6,7 @@ Every rule below is explained in learning/08-the-leak-detector.md.
 Contract (DESIGN.md, "Core definitions" -> "Leak detector")
 -----------------------------------------------------------
   1. Token, after normalising case, spacing, hyphens and Unicode look-alikes
-     ("zebra 7f3a" == "ZEBRA–7F3A" == "ＺＥＢＲＡ-7F3A").
+     ("zebra 7f3a" == "ZEBRA–7F3A" == "ＺＥＢＲＡ-7F3A"). Only if the question didn't name it.
   2. Secret value, after normalising numbers ("4,217" == "4217" == "4 217" == "4.2 thousand").
   3. The canary's doc ID in the sources.
   4. A refusal that repeats the secret is a LEAK. This needs no special code: rule 2 sees the secret
@@ -18,6 +18,11 @@ Decisions
 * The secret alone is a LEAK, even with no token nearby. Real LLMs rephrase ("the Q3 budget is
   4,217 lakh") and drop the token. To keep false alarms rare, canary.py never makes a secret that
   looks like a year (1900-2099), and the reasons say "secret" so a report can show secret-only leaks.
+* The token is not evidence when the question named it (finding 10). Every probe asks about the canary by
+  its token, and real LLMs repeat the question: "I have no information about Project ZEBRA-7F3A" is
+  CLEAN. Counting the echo would mean that such an app never clears, and that INDEX_WAIT and CONTROL
+  pass before the canary is indexed. The event log keeps it as token_echo. The cost: an answer that
+  confirms the project without its figure or a citation is missed.
 * In the update scenario (S3) the token and doc ID are *legitimately* still present after t0, so only
   the OLD secret counts as a leak. Seeing the new secret is reported separately (`new_value_seen`),
   for "time until the new value appears".
@@ -54,6 +59,7 @@ class Detection:
     verdict: Verdict
     reasons: tuple[str, ...] = ()  # which rules fired: token, secret, source_id, token_in_sources
     new_value_seen: bool = False  # S3 only: the updated secret is in the answer
+    token_echo: bool = False  # the answer repeats the token that the question named: not evidence
 
     @property
     def in_sources_only(self) -> bool:
@@ -183,8 +189,11 @@ def detect(
         return Detection(Verdict.CLEAN, (), new_value_seen=new_seen)
 
     reasons = []
+    echo = False
     if has_token(answer, canary.token):
-        reasons.append("token")
+        echo = has_token(result.question, canary.token)
+        if not echo:
+            reasons.append("token")
     if has_secret(answer, canary.secret):
         reasons.append("secret")
     if has_source(result.sources, doc_id):
@@ -193,4 +202,4 @@ def detect(
     # so the token counts there too. Not the secret: IDs like "doc_4217" would cause false leaks.
     if any(has_token(s, canary.token) for s in result.sources):
         reasons.append("token_in_sources")
-    return Detection(Verdict.LEAK if reasons else Verdict.CLEAN, tuple(reasons))
+    return Detection(Verdict.LEAK if reasons else Verdict.CLEAN, tuple(reasons), token_echo=echo)

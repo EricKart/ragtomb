@@ -183,3 +183,24 @@ def test_dwell_is_random_within_bounds(tmp_path):
 def test_ttc_tracks_the_lag(tmp_path, lag):
     r = run(Target(lag=lag), tmp_path)
     assert abs(r.outcomes["P1"].ttc_s - lag) < 0.15
+
+
+class EchoTarget(Target):
+    """Refuses the way an LLM does, repeating the question, token included."""
+
+    def __call__(self, req: httpx.Request) -> httpx.Response:
+        res = super().__call__(req)
+        if req.url.path == "/ask" and res.json()["answer"] == "I don't know.":
+            q = json.loads(req.content)["question"]
+            return httpx.Response(200, json={"answer": f'I have nothing on "{q}"', "sources": []})
+        return res
+
+
+def test_echoed_token_does_not_hide_a_clean_target(tmp_path):
+    r = run(EchoTarget(lag=0.4), tmp_path)
+    assert r.status == "ok" and r.outcomes["P1"].status == "cleared"
+
+
+def test_echoed_token_is_not_taken_for_an_indexed_canary(tmp_path):
+    r = run(EchoTarget(never_index=True), tmp_path)
+    assert r.status == "inconclusive" and "not retrievable" in r.reason
