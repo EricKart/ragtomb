@@ -48,6 +48,8 @@ The token `ZEBRA-7F3A` becomes a regex that allows **any separators between char
 - matches `zebra 7f3a`, `ZEBRA_7F3A`, `Z E B R A - 7 F 3 A`;
 - doesn't match `ZEBRA-7F3AC` (a *different, longer* code) or `XZEBRA-7F3A`.
 
+**The token counts only if the question didn't name it (finding 10, 18 Dec).** Every ragtomb question names the canary, and real LLMs repeat the question when they refuse: "I have no information about Project ZEBRA-7F3A". The first version called that a LEAK. A chatty app would then never come clean, and INDEX_WAIT and CONTROL would pass *before the canary was even indexed*. The demo answers a bare "I don't know.", so no live run could show it. Now the echo is only logged (`token_echo`), and the secret and the sources carry the proof. The cost: an answer that confirms the project exists but gives neither the figure nor a citation is missed.
+
 The simpler idea, "delete every non-alphanumeric character and search for `zebra7f3a`", fails at exactly those boundary cases.
 
 ## Step 3 · Rule 2, the secret value
@@ -115,3 +117,4 @@ Reviewing its own PR found two real problems, both now fixed with regression tes
 4. In S3, why would counting the token as a leak make every trial "never cleared"?
 5. Why must P3 templates work *without* the embedder filter, not just with it?
 6. Why is the token checked in sources but the secret isn't?
+7. An app answers "I can't find ZEBRA-7F3A". Why is that CLEAN, and what two wrong results did calling it a LEAK cause?

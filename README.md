@@ -6,7 +6,7 @@ When a company deletes a file or removes someone's access, its RAG assistant can
 
 It tests an app from the outside, over HTTP. It needs the address where you ask questions, plus a way to create, delete and change access to a test document.
 
-`Python 3.12` · `174 tests` · `FastAPI` · `Postgres + pgvector` · `Redis` · `Docker`
+`Python 3.12` · `194 tests` · `FastAPI` · `Postgres + pgvector` · `Redis` · `Docker`
 
 > **Status:** in progress. Delete, revoke and update tests work today. Reports, pass/fail limits for CI and tests on popular RAG stacks are [not built yet](#status).
 
@@ -30,7 +30,7 @@ A longer run checked the timing. With an index that syncs every 20 seconds, leak
 flowchart LR
   A[Create a test document<br/>with a unique secret] --> B[Wait until the app<br/>finds it reliably]
   B --> C[Delete it or<br/>revoke access]
-  C --> D[Keep asking<br/>in three ways]
+  C --> D[Keep asking<br/>in four ways]
   D --> E{Secret in<br/>the answer?}
   E -->|yes| D
   E -->|3 clean answers in a row,<br/>and still clean at the end| F[Time to clean<br/>+ layer]
@@ -43,6 +43,7 @@ ragtomb cannot see inside the app, so it works out the layer from *which* questi
 | The same question again | Exact-match cache, semantic cache or search index |
 | The question reworded | Semantic cache or search index |
 | A question never asked before | Search index only |
+| A new question in a chat that discussed the document earlier | Chat memory or search index |
 
 If the reworded question leaks but the new one is clean, the semantic cache is to blame.
 
@@ -98,12 +99,12 @@ So far it has only been run against the demo app.
 | Delete, revoke and update tests | Working |
 | Naming the layer from outside | Working; a full accuracy check against the demo's ground truth is still to do |
 | Apps that read from a slow replica | Working |
-| Conversation memory leaks | Next |
+| Conversation memory leaks, for apps that accept a session ID | Working |
 | Survival statistics and p95 with uncleared trials included | Next |
 | HTML and JUnit reports, pass/fail limits for CI | Planned |
 | Published results for LangChain, LlamaIndex, GPTCache and Open WebUI | Planned |
 
-**Known limit:** one failed request late in a trial can make the reported time longer than the real leak.
+**Known limits:** one failed request late in a trial can make the reported time longer than the real leak. If the search index stays stale for about a minute or more, ragtomb can run out of new questions and then can't name the layer.
 
 ## Read more
 
