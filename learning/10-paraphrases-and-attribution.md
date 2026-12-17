@@ -14,7 +14,7 @@ not the layer you meant to test. So:
 
 - **P1** (the exact question, asked at WARM before t0) is never retired. It's *meant* to hit the
   exact cache: the question is "how long does a cached answer survive the delete?"
-- **P2** and **P3** draw from **pools** and **retire** questions.
+- **P2**, **P3** and **P5** draw from **pools** and **retire** questions.
 
 ## P2: paraphrases, for the semantic cache
 
@@ -85,6 +85,7 @@ latest P3 verdict at time *t* says whether retrieval was still leaking at *t*.
 | P3 leaks again after it had gone CLEAN | `retrieval_replica?` (a flap: a lagging replica is the usual cause) |
 | P1/P2 leak only while P3 still leaks | `retrieval` (`retrieval_replica?` if P3 flapped) |
 | P2 leaks while P3 is already CLEAN | `semantic_cache` |
+| P5 leaks while P3 is already CLEAN | `memory` |
 | P1 leaks while P3 CLEAN, P2 CLEAN | `exact_cache` |
 | P1 leaks while P3 CLEAN, P2 also leaking from a cache | `exact_or_semantic_cache` (can't tell apart from outside) |
 | no P3 verdict at that moment | no evidence either way |
@@ -138,6 +139,69 @@ to notice: P3 TTC equals the sync interval (P3 really is measuring the index), a
 clear a little *later* than P1. That's the retirement backoff: after a leak, the class waits before
 its next probe, so its TTC is measured a bit more coarsely.
 
+## P5: conversation memory (18 Dec)
+
+A chat can keep answering from its own history after the document is gone. P5 is a follow-up in a chat
+that discussed the canary before t0.
+
+**The matched control.** A P5 leak could also come from a cache or the index. So P5 questions obey the
+same distance rules as P3 (< 0.70 to the exact question, < 0.85 to every other P2, P3 and P5 question).
+Any cache that could answer P5 could answer P3. The *only* difference is the chat, so "P5 leaks while P3
+is clean" can only be memory. P5 is also ≥ 0.50 to the exact question, so a memory that recalls by
+similarity can find the old turn.
+
+**How it runs.** WARM opens up to 8 chats and asks the exact question in each. After t0 each follow-up is
+asked in its own chat. Retirement follows P2's rule, and the chat goes with the question: an answer from
+a stale index may be written into the chat, and asking there again would measure our own write.
+
+**The last two questions are held back (finding 11).** Before retrieval is clean, a P5 leak says nothing
+about memory, and each one costs a question. In one live trial the stale index used up all six. Now the
+last two wait until P3 says retrieval is clean (or until P3 itself runs out).
+
+**Two wording rules, both learned while building it:**
+- *The answer must contain the exact figure.* Early follow-ups such as "is it above ten thousand?" or
+  "split it over four quarters" let an LLM leak without saying the secret. The detector would say CLEAN.
+- *The question must name the canary.* "What was that figure again?" is natural, but it is the same text
+  in every trial, so a semantic cache would mix trials up.
+
+**Room is limited.** P3 and P5 compete for questions that are all far apart. P3 is the sensor for every
+label, so it picks 13 first, then P5 takes up to 8, then P3 continues to 20. Measured over 90 canaries:
+P5 6–8, P3 10–20.
+
+**Limits.** P5 needs `{{session_id}}` in the `ask` config and the embedder; otherwise it is left out and the
+CLI says so. Apps that choose the session ID themselves aren't supported yet. The chats can't be
+deleted afterwards, so they stay in the target until it expires them.
+
+## P4: sources only (18 Dec)
+
+P4 is not a question. A probe is a *source-only* leak if the citations contain the canary but the answer
+gives nothing away ("I don't know", citing the deleted document). It is still a leak: the document's
+existence is visible. Each class counts them, and the CLI shows `sources-only=N`.
+
+DESIGN.md says a canary in the sources proves the **retrieval layer** leaked. That is wrong: cached and
+remembered answers carry their old sources too. So P4 never sets a label.
+
+## Live check with memory (18 Dec)
+
+| Setup | Trials | P1 | P2 | P3 | P5 |
+|---|---|---|---|---|---|
+| sync-only + `MEMORY_RECHECK=0` (memory is the only lasting fault) | 5 delete | 6–11 s · `retrieval` | 9–13 s · `retrieval` | 8–14 s · `retrieval` | **never cleared · `memory`** |
+| leaky, delete and revoke | 4 | never · `exact_or_semantic_cache` | never · `semantic_cache` | 8–9 s · `retrieval` | never · `memory` |
+| leaky, update | 2 | never · `exact_or_semantic_cache` | never · `semantic_cache` | 9–15 s · `retrieval` | 13–14 s · `retrieval` |
+| sync-only | 3 delete | 6–13 s · `retrieval` | 9–14 s · `retrieval` | 8–13 s · `retrieval` | 9–15 s · `retrieval` |
+| fixed | 6 | clean | clean | clean | clean |
+
+All 20 trials completed, and every label agreed with the demo's `X-Served-By` header. That header was
+recorded with a throwaway script; the repeatable check is still the correctness tests.
+
+- **The first row is the point of P5.** Without it, ragtomb would have called this app clean after 14 s.
+- **Why does update show no memory leak?** The demo uses memory only when the old turn matches better than
+  the index does. After an update the index holds the new document, which matches well, so it wins. After
+  a delete the index has nothing.
+
+After finding 11 was fixed, 6 more delete trials on leaky all ended in `memory`. In 5 of them P5 was down
+to its last two questions.
+
 ## Check yourself
 
 1. Why would warming P2 make it identical to P1? Which cache does each layer key on?
@@ -149,3 +213,5 @@ its next probe, so its TTC is measured a bit more coarsely.
 6. In revoke, what would it mean if bob's control fell to 2/12, and why is the trial then not a
    result?
 7. P3 needs ≥ 0.55 to the *document* but < 0.70 to the *exact question*. Why both?
+8. Why do P5 questions follow P3's distance rules? What could you no longer conclude if they were closer
+   to the exact question?

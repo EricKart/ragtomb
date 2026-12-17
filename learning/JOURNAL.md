@@ -129,11 +129,21 @@ A new search found more related work than the original 17 repos. Details in [07]
 - **Live, 19 trials, all completed:** slow replica with caches 6/6, without caches 6/6 (P3 cleared in 10–31 s, never blamed on a cache), sync-only 3/3 `retrieval`, fixed 2/2 clean, leaky 2/2 cache labels.
 - **New known limit:** one failed request late in a trial breaks the clean run and can inflate TTC (28 s reported, last leak at 9 s). Tests: 161 → 174.
 
+## 18 Dec · Conversation memory (P5), sources (P4), and two more findings
+
+- **P5** asks follow-ups in chats opened before the delete. Its questions are as new to the caches as P3's, so the chat is the only difference: a *matched control*. See [10](10-paraphrases-and-attribution.md).
+- **P4** counts leaks visible only in the citations. DESIGN.md's rule "canary in the sources = retrieval leaked" is wrong, because cached answers carry their old sources too.
+- **Live:** 20/20 trials completed on four setups, and every label matched the demo's ground truth. With only the memory fault on, P1–P3 were clean by 14 s and P5 alone showed that the chat never forgets.
+- **Finding 10, the most important one so far:** every question names the canary, so an LLM saying "I have no information about ZEBRA-7F3A" was judged a LEAK. On a real app that would have ruined every result. The demo's bare "I don't know." hid it. See [08](08-the-leak-detector.md).
+- **Finding 11:** the stale index could use up every P5 question before memory could be tested. The last two are now held back.
+- **New known gap:** if an index lags for about a minute or more, P3 runs out of questions (12 last about 47 s), so no layer can be named. Fix before testing real stacks in week 5.
+- Tests: 174 → 194.
+
 ---
 
 ## Where we are vs the whole project
 
-| Part | Who | Status (16 Dec) |
+| Part | Who | Status (18 Dec) |
 |---|---|---|
 | Design doc, demo stack, week 1 check | AI | ✅ done |
 | Config, CLI shell, canary, hooks, probes, events, `check` | AI | ✅ done (~1,070 lines of code, 36 tests) |
@@ -142,7 +152,8 @@ A new search found more related work than the original 17 repos. Details in [07]
 | `ragtomb run` (delete, revoke, update) | AI | ✅ done |
 | P2/P3 pools, attribution, S2 revoke, S3 update | AI (at your request) | ✅ done, live-checked on 3 profiles |
 | SETTLE and flapping-safe attribution (slow replicas) | AI | ✅ done, 19 live trials |
-| P4, P5 memory probes | AI | ⬜ week 3 |
+| P4, P5 memory probes | AI | ✅ done, 26 live trials |
+| P3 for slow indexes (a minute or more) | AI | ⬜ before week 5 |
 | `stats.py` (survival curve, p50/p95) | you | ⬜ week 3 |
 | Correctness tests vs `X-Served-By` | you | ⬜ week 3 |
 | White-box adapters, HTML/JUnit report, SLO exit codes, GitHub Action, `ragtomb demo` | AI | ⬜ week 4 |
