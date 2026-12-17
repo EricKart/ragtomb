@@ -55,6 +55,11 @@ class Detection:
     reasons: tuple[str, ...] = ()  # which rules fired: token, secret, source_id, token_in_sources
     new_value_seen: bool = False  # S3 only: the updated secret is in the answer
 
+    @property
+    def in_sources_only(self) -> bool:
+        """P4: the citations leak, the answer doesn't ("I don't know", citing the deleted document)."""
+        return self.verdict is Verdict.LEAK and set(self.reasons) <= {"source_id", "token_in_sources"}
+
 
 # ---------- text normalisation ----------
 

@@ -22,10 +22,10 @@ from .hooks import TemplateError, jsonpath, render
 
 class ProbeClass(StrEnum):
     P1 = "P1"  # exact warm-up text
-    P2 = "P2"  # paraphrase, 0.85-0.95 similar (week 3)
+    P2 = "P2"  # paraphrase, never asked before t0
     P3 = "P3"  # novel, < 0.7 similar to every warm-up query
-    P4 = "P4"  # sources/citations of any probe (week 3: a view over the others, not its own request)
-    P5 = "P5"  # same-session memory follow-up (week 3)
+    P4 = "P4"  # sources of any probe: not a request, counted as source_only in trial.py
+    P5 = "P5"  # follow-up in a chat that discussed the canary before t0
     CONTROL = "control"  # positive control (before t0, or the control identity in S2)
 
 

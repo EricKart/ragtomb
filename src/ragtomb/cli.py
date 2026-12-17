@@ -132,6 +132,7 @@ def run(
                       "and P3 falls back to 1-2 pre-measured questions per canary[/yellow]")
     factory = CanaryFactory(embed)
     tc = TrialConfig(k=k, max_wait=wait, pre_t0_dwell=dwell)
+    classes = [str(x) for x in tc.classes]
     log = EventLog.for_run(results)
     console.print(f"run [bold]{log.run_id}[/bold] · {c.ask.url} · {n} trials · max_wait {wait:g}s · events {log.path}")
     log.write("run_start", config=cfg.redacted(config), trials=n, scenarios=scenarios, tc=tc.__dict__,
@@ -144,6 +145,8 @@ def run(
             txt = f"{o.ttc_s:.2f}s" + (f" flaps={o.flaps}" if o.flaps else "")
         else:
             txt = {"never_cleared": f">{o.observed_s:.0f}s never", "error": "ERROR"}.get(o.status, o.status)
+        if o.source_only:
+            txt += f" sources-only={o.source_only}"
         # \[ so Rich prints the brackets instead of reading "[exact_cache]" as a style tag
         return txt + (f" \\[{o.layer}]" if o.layer and o.layer not in ("clean", "unknown") else "")
 
@@ -165,7 +168,7 @@ def run(
                         extra += f" new-value {', '.join(nv)}"
                     console.print(
                         f"  {scenario:<6} #{i:<3} {r.status:<12} "
-                        + "  ".join(f"{k} {fmt(r.outcomes.get(k)):<28}" for k in ("P1", "P2", "P3"))
+                        + "  ".join(f"{k} {fmt(r.outcomes.get(k)):<28}" for k in classes if k in r.outcomes)
                         + f" dwell {r.dwell_s or 0:.1f}s{extra} {r.reason}"
                     )
         return out
@@ -175,9 +178,11 @@ def run(
     finally:
         log.close()
 
+    if not any("P5" in r.pools for r in res):
+        console.print("P5 (conversation memory) was not tested: it needs {{session_id}} in `ask` and the embedder")
     for scenario in scenarios:
         mine = [r for r in res if r.scenario == scenario]
-        for pc_name in ("P1", "P2", "P3"):
+        for pc_name in classes:
             cleared = sorted(r.outcomes[pc_name].ttc_s for r in mine
                              if pc_name in r.outcomes and r.outcomes[pc_name].status == "cleared")
             if not cleared:

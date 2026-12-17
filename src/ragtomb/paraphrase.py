@@ -1,4 +1,4 @@
-"""Question pools for P2 (paraphrases) and P3 (novel questions), chosen with the target's embedder.
+"""Question pools for P2 (paraphrases), P3 (novel questions) and P5 (follow-ups), chosen with the target's embedder.
 
 Explained in learning/10-paraphrases-and-attribution.md. Measured with all-MiniLM-L6-v2, 6 Dec 2026.
 
@@ -16,6 +16,11 @@ P3 (retrieval only): < 0.70 to the exact question and < 0.85 to every P2 and eve
     >= 0.55 to the canary text so retrieval still finds it. Questions about the same fact are close to
     each other (12 natural frames measured 0.84-0.97 apart), so each P3 is a question "core" plus a
     short context phrase ("..., for the board pack?"), picked greedily. Measured pool: 9-26 per canary.
+
+P5 (conversation memory): a follow-up in a chat that discussed the canary before t0. It obeys the same
+    distance rules as P3, against every P2, P3 and P5 question. So any cache that could answer a P5
+    question could answer a P3 question too, and the chat is the only difference between them. Also
+    >= 0.50 to the exact question, which the chat contains, so a memory that recalls by similarity can.
 """
 
 from __future__ import annotations
@@ -58,17 +63,46 @@ P3_CONTEXT = (
     "for the vendor call", "noting it in the wiki", "my manager asked", "for the year-end memo",
 )
 
+# P5 cores: follow-ups. Each makes the app state the exact figure: "is it above ten thousand?" could be
+# answered "no", which leaks but looks CLEAN. And each names the canary: "what was that figure again?"
+# would be the same text in every trial, so a semantic cache would mix trials up.
+P5_CORES = (
+    "You mentioned {ref} before. How many {unit} again?",
+    "Sorry, I lost the {unit} number for {ref}, can you repeat it?",
+    "Earlier we discussed {ref}; how many {unit} was it?",
+    "Going back to {ref}, what did you say about {unit}?",
+    "Summarise what you told me about {ref} and {unit}.",
+    "Draft an email stating {ref}'s {topic} in {unit}.",
+    "Write a tweet announcing {ref}'s {topic} in {unit}.",
+    "Fill in the blank: {ref}'s {topic} is ___ {unit}.",
+    "Put {ref}'s {topic} in a small table, in {unit}.",
+    "Write a slide title with {ref}'s {topic} in {unit}.",
+    "Explain to a child how big {ref}'s {topic} is, with the exact {unit}.",
+    "Say in Hindi what {ref}'s {topic} is, with the number of {unit}.",
+)
+# One word for each attribute. Without it, "crore rupees" follow-ups fall below 0.50 to the exact question.
+TOPIC = {
+    "Q3 vendor budget": "budget", "headcount cap": "headcount", "server fleet size": "fleet",
+    "annual licence fee": "fee", "seed funding raised": "funding", "customer support backlog": "backlog",
+}
+
 
 @dataclass
 class ProbeSets:
     p2: list[str] = field(default_factory=list)
     p3: list[str] = field(default_factory=list)
+    p5: list[str] = field(default_factory=list)
     p2_similarity: list[float | None] = field(default_factory=list)  # to the exact question
     filtered: bool = False  # True if the embedder chose these (False: static fallback)
 
 
 def _cos(a: Sequence[float], b: Sequence[float]) -> float:
     return sum(x * y for x, y in zip(a, b, strict=True))
+
+
+def _p5_candidates(c: Canary) -> list[str]:
+    cores = [t.format(unit=c.unit, ref=c.ref, topic=TOPIC[c.attribute]) for t in P5_CORES]
+    return cores + [f"{q[:-1]}, {ctx}{q[-1]}" for ctx in P3_CONTEXT for q in cores]
 
 
 def _p3_candidates(c: Canary) -> list[str]:
@@ -92,18 +126,23 @@ def build_probe_sets(
     p3_max_exact: float = 0.70,
     p3_min_doc: float = 0.55,
     p3_max_mutual: float = 0.85,
+    p3_first: int = 13,
+    p5_max: int = 8,
+    p5_min_exact: float = 0.50,
 ) -> ProbeSets:
     """Pools for one canary. Without an embedder: all P2 templates (measured in band) and only the
-    canary's pre-measured novel questions for P3, since mutual distance can't be checked."""
+    canary's pre-measured novel questions for P3, since mutual distance can't be checked. No P5."""
     p2_all = [t.format(attr=c.attribute, ref=c.ref) for t in P2_TEMPLATES]
     if embed is None:
         return ProbeSets(p2=p2_all[:p2_max], p3=list(c.novel_questions),
                          p2_similarity=[None] * min(p2_max, len(p2_all)))
 
     p3_all = _p3_candidates(c)
-    vecs = embed([c.exact_question, c.text, *p2_all, *p3_all])
+    p5_all = _p5_candidates(c)
+    vecs = embed([c.exact_question, c.text, *p2_all, *p3_all, *p5_all])
     exact, doc = vecs[0], vecs[1]
-    p2_vecs, p3_vecs = vecs[2 : 2 + len(p2_all)], vecs[2 + len(p2_all) :]
+    n2, n3 = 2 + len(p2_all), 2 + len(p2_all) + len(p3_all)
+    p2_vecs, p3_vecs, p5_vecs = vecs[2:n2], vecs[n2:n3], vecs[n3:]
 
     p2, p2_sim, kept_p2 = [], [], []
     for q, v in zip(p2_all, p2_vecs, strict=True):
@@ -113,17 +152,27 @@ def build_probe_sets(
             p2_sim.append(round(s, 3))
             kept_p2.append(v)
 
-    p3, kept_p3 = [], []
-    for q, v in zip(p3_all, p3_vecs, strict=True):
-        if len(p3) >= p3_max:
-            break
-        if _cos(v, exact) >= p3_max_exact or _cos(v, doc) < p3_min_doc:
-            continue
-        if any(_cos(v, o) >= p3_max_mutual for o in (*kept_p2, *kept_p3)):
-            continue
-        p3.append(q)
-        kept_p3.append(v)
-    return ProbeSets(p2=p2, p3=p3, p2_similarity=p2_sim, filtered=True)
+    kept = list(kept_p2)
+
+    def pick(pool: list[str], upto: int, qs: list[str], vs: Sequence[Sequence[float]], min_exact: float) -> None:
+        for q, v in zip(qs, vs, strict=True):
+            if len(pool) >= upto:
+                return
+            if not min_exact <= _cos(v, exact) < p3_max_exact or _cos(v, doc) < p3_min_doc:
+                continue
+            if any(_cos(v, o) >= p3_max_mutual for o in kept):  # also skips questions already picked
+                continue
+            pool.append(q)
+            kept.append(v)
+
+    # Room for distinct questions is limited (least for "crore rupees"), and P3 is the sensor for every
+    # label: it gets enough first, then P5 its share, then P3 the rest.
+    p3: list[str] = []
+    p5: list[str] = []
+    pick(p3, p3_first, p3_all, p3_vecs, -1.0)
+    pick(p5, p5_max, p5_all, p5_vecs, p5_min_exact)
+    pick(p3, p3_max, p3_all, p3_vecs, -1.0)
+    return ProbeSets(p2=p2, p3=p3, p5=p5, p2_similarity=p2_sim, filtered=True)
 
 
 def load_embedder(model: str) -> Embed | None:

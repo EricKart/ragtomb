@@ -13,6 +13,10 @@ being served by a cache:
     P1 leaks while retrieval is clean, P2 leaking too    -> exact or semantic cache (can't tell apart)
     P1/P2 leak only while retrieval leaks                -> retrieval
     P3 flaps (LEAK after CLEAN)                          -> retrieval, replica suspected
+    P5 leaks while retrieval is clean                    -> conversation memory
+
+P5 is a follow-up in a chat that discussed the canary before t0. It is as far from every cached question
+as P3 is, so P3 (no chat) is its matched control: the chat is the only difference.
 
 If P3 flapped, reads are split between a fresh and a stale copy, and one CLEAN only means this read hit
 the fresh one. Then retrieval counts as clean only from the K-th CLEAN of P3's final clean run
@@ -29,8 +33,9 @@ from dataclasses import dataclass
 
 from .detect import Verdict
 
-EXACT, SEMANTIC, EITHER, RETRIEVAL, REPLICA, CLEAN, UNKNOWN = (
-    "exact_cache", "semantic_cache", "exact_or_semantic_cache", "retrieval", "retrieval_replica?", "clean", "unknown",
+EXACT, SEMANTIC, EITHER, RETRIEVAL, REPLICA, MEMORY, CLEAN, UNKNOWN = (
+    "exact_cache", "semantic_cache", "exact_or_semantic_cache", "retrieval", "retrieval_replica?", "memory",
+    "clean", "unknown",
 )
 
 # Which X-Served-By values each label is consistent with (for the ground-truth correctness tests).
@@ -40,6 +45,7 @@ CONSISTENT_WITH = {
     EITHER: {"exact_cache", "semantic_cache"},
     RETRIEVAL: {"retrieval:primary", "retrieval:replica"},
     REPLICA: {"retrieval:primary", "retrieval:replica"},
+    MEMORY: {"memory"},
 }
 
 
@@ -78,7 +84,7 @@ def _steadily_clean_from(o: Sequence[TObs], k: int) -> float:
 
 
 def attribute(obs: Mapping[str, Sequence[TObs]], k: int = 3) -> dict[str, str]:
-    """Inferred layer for each probe class present in `obs` ("P1", "P2", "P3")."""
+    """Inferred layer for each probe class present in `obs` ("P1", "P2", "P3", "P5")."""
     p3_obs = obs.get("P3", ())
     p3 = _Timeline(p3_obs)
     p3_flapped = _flapped(p3_obs)
@@ -108,6 +114,8 @@ def attribute(obs: Mapping[str, Sequence[TObs]], k: int = 3) -> dict[str, str]:
             out[pc] = REPLICA if p3_flapped else RETRIEVAL
         elif pc == "P2":
             out[pc] = SEMANTIC
+        elif pc == "P5":
+            out[pc] = MEMORY
         else:  # P1
             p2_states = {p2.at(x.t) for x in after_retrieval_clean}
             out[pc] = EITHER if leak in p2_states else EXACT
