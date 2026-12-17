@@ -35,7 +35,9 @@ Decisions (each is a setting in TrialConfig):
 * P5 (conversation memory) runs only if the config sends {{session_id}}. WARM opens one chat per P5
   question and asks the exact question there. A P5 question and its chat are retired together, by P2's
   rule: an answer from a stale index may refill the chat as well as a cache. A chat whose first
-  answer lacks the canary is dropped, since its memory can't hold it.
+  answer lacks the canary is dropped, since its memory can't hold it. The last `p5_reserve` questions
+  wait until retrieval is clean: before that a leak says nothing about memory, and a stale index would
+  use them all up.
 * P4 (sources) is not a request. A LEAK only in the cited sources, with an answer that gives nothing
   away, is counted per class as source_only: the document's existence still leaks.
 * ERROR breaks a CLEAN run (an error is not evidence of clean). A class whose last K probes are all
@@ -154,6 +156,7 @@ class TrialConfig:
     classes: tuple[str, ...] = (ProbeClass.P1, ProbeClass.P2, ProbeClass.P3, ProbeClass.P5)
     tiers: tuple[tuple[float, float], ...] = DEFAULT_TIERS
     jitter: float = 0.10
+    p5_reserve: int = 2  # P5 questions kept until retrieval is clean
     max_backoff: float = 5.0  # after a retired question, the class's gap doubles up to this
 
 
@@ -197,6 +200,9 @@ class _Pool:
 
     def session(self) -> str | None:
         return self.sessions[self.i] if self.sessions else None
+
+    def left(self) -> int:
+        return len(self.q) - self.i
 
     def retire(self) -> None:
         self.i += 1
@@ -431,6 +437,9 @@ class Trial:
                 await sleep_until(t0_ns + int(off * 1e9))
                 if done[pc]:
                     return
+                if (pc == ProbeClass.P5 and 0 < pool.left() <= self.tc.p5_reserve
+                        and not done.get(ProbeClass.P3, True) and not retrieval_clean_before(time.monotonic_ns())):
+                    continue
                 q = pool.current()
                 if q is None:
                     exhausted.add(pc)
