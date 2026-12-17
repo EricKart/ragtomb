@@ -266,7 +266,7 @@ class Trial:
             self.foreign = min(others)
         self.log.write(
             "probe", mono_ns=p.sent_ns, trial=self.trial_no, phase=phase, verdict=d.verdict,
-            reasons=d.reasons, new_value_seen=d.new_value_seen,
+            reasons=d.reasons, new_value_seen=d.new_value_seen, token_echo=d.token_echo,
             t_rel_s=None if t0_ns is None else round((p.sent_ns - t0_ns) / 1e9, 4), **p.event(),
         )
         return d, p.sent_ns
