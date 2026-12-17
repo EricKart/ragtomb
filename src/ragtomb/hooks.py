@@ -80,6 +80,15 @@ def render(obj: Any, ctx: dict[str, Any], escape: Escape = "none") -> Any:
     return _PH.sub(one, obj)
 
 
+def uses_placeholder(obj: Any, name: str) -> bool:
+    """Does any string in obj contain {{name}}?"""
+    if isinstance(obj, dict):
+        return any(uses_placeholder(x, name) for kv in obj.items() for x in kv)
+    if isinstance(obj, list):
+        return any(uses_placeholder(x, name) for x in obj)
+    return isinstance(obj, str) and any(m.group(1) == name for m in _PH.finditer(obj))
+
+
 @lru_cache(maxsize=256)
 def _compiled(expr: str) -> Any:
     return _jp_parse(expr)
