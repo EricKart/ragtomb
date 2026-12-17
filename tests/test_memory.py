@@ -126,3 +126,14 @@ def test_source_only_leaks_are_counted(tmp_path):
 def test_ordinary_leaks_are_not_source_only(tmp_path):
     r, _, _ = go(tmp_path, lag=0.5)
     assert r.outcomes["P1"].leaks and not any(o.source_only for o in r.outcomes.values())
+
+
+def test_last_questions_wait_for_clean_retrieval(tmp_path):
+    """Three questions would not outlast this stale index, and memory would never be tested."""
+    r, _, _ = go(tmp_path, n_p5=3, lag=1.0)
+    assert r.outcomes["P5"].status == "never_cleared" and r.outcomes["P5"].layer == "memory"
+
+
+def test_reserve_is_released_when_p3_runs_out(tmp_path):
+    r, _, _ = go(tmp_path, n_p5=3, n_p3=2, lag=3.0)  # retrieval's state stays unknown
+    assert r.outcomes["P3"].status == r.outcomes["P5"].status == "inconclusive"
