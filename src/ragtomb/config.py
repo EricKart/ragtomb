@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import yaml
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 
 _ENV = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 _DURATION = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(ms|s|m|h)?\s*$")
@@ -111,7 +111,15 @@ class Run(_Strict):
     trials: int = Field(20, ge=1)
     max_wait: Duration = 600.0
     embedder: str = "sentence-transformers/all-MiniLM-L6-v2"
-    slo: str | None = None
+    slo: str | None = None  # e.g. "delete.p95 < 60s, revoke.never_cleared == 0"; see slo.py
+
+    @field_validator("slo")
+    @classmethod
+    def _slo_is_readable(cls, v: str | None) -> str | None:
+        from .slo import parse_slos  # slo.py needs parse_duration from here
+
+        parse_slos(v)
+        return v
 
 
 class Config(_Strict):
