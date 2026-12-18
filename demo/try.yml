@@ -1,0 +1,6 @@
+# Used by `ragtomb demo`: every port on localhost only, and on a free port, so it can't clash with anything.
+services:
+  app: { ports: !override ["127.0.0.1:${RAGTOMB_APP_PORT}:8000"] }
+  pg-primary: { ports: !override ["127.0.0.1:${RAGTOMB_PG_PORT}:5432"] }
+  pg-replica: { ports: !override ["127.0.0.1:${RAGTOMB_REPLICA_PORT}:5432"] }
+  redis: { ports: !override ["127.0.0.1:${RAGTOMB_REDIS_PORT}:6379"] }
