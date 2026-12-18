@@ -154,7 +154,7 @@ class TrialConfig:
     index_poll: float = 1.0
     settle_hits: int = 4  # SETTLE: novel questions in a row that must find the canary (0 turns it off)
     settle_free_hits: int = 8  # SETTLE: exact-question hits in a row before spending novel questions
-    settle_max_spent: int = 7  # SETTLE: P3 questions it may use up
+    settle_max_spent: int = 12  # SETTLE: P3 questions it may use up (the pool has about 27)
     settle_min_left: int = 5  # SETTLE: P3 questions that must remain for after t0
     control_probes: int = 5
     control_min_leaks: int = 4
@@ -352,6 +352,7 @@ class Trial:
         while True:
             spend = novel and free <= 0
             q = (retry or pool.q[-1]) if spend else self.wait[0]
+            self.foreign = None
             d, _ = await self._probe(q, ProbeClass.CONTROL, "settle")
             s["asked"] += 1
             s["wait_s"] = round(time.monotonic() - start, 3)
@@ -360,7 +361,8 @@ class Trial:
                     pool.spend_last()
                     s["spent"] += 1
                 tries = 0 if d.verdict is Verdict.LEAK else tries + 1
-                retry = q if 0 < tries <= 3 else None
+                # Another canary answered: that is no lagging replica, and the app may have cached it. Move on.
+                retry = q if 0 < tries <= 3 and not self.foreign else None
                 novel_hits += d.verdict is Verdict.LEAK
                 self.res.pools[ProbeClass.P3] = len(pool.q)
             if d.verdict is Verdict.LEAK and novel and not spend:
@@ -374,7 +376,7 @@ class Trial:
                 wait = tc.index_poll
             else:
                 # Wait longer after each miss: hits are expensive, and a replica needs time to catch up.
-                streak, misses = 0, misses + 1
+                streak, misses = 0, misses if self.foreign else misses + 1
                 if not spend and novel:
                     free = tc.settle_free_hits
                 if not spend and len(self.wait) > 1:
@@ -477,7 +479,7 @@ class Trial:
 
         async def run_class(pc: str) -> None:
             pool, backoff, not_before, clean_run = self.pools[pc], 0.0, 0.0, 0
-            can_stretch = pc in (ProbeClass.P2, ProbeClass.P3) and pool.left() > self.tc.stretch_last
+            can_stretch = pc in (ProbeClass.P2, ProbeClass.P3) and pool.left() >= self.tc.stretch_last
             stretch_end = self.tc.stretch_to * self.tc.max_wait
             for off in offsets(self.tc.max_wait, rng=self.rng, jitter=self.tc.jitter, tiers=self.tc.tiers):
                 if off < not_before:

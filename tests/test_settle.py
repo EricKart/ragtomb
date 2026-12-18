@@ -124,3 +124,21 @@ def test_a_leftover_canary_is_named(tmp_path):
     target._index = lambda user, now: {"answer": "Account LYNX-3UHU's headcount cap is 4,674.", "sources": []}
     r = anyio.run(trial)
     assert r.status == "inconclusive" and "LYNX-3UHU" in r.reason
+
+
+def test_a_question_another_canary_answered_is_not_asked_again(tmp_path):
+    """Another trial's document on the same topic can win one question, and the app may cache that answer."""
+    trial, target = trial_for(tmp_path, LayeredTarget, tc=SLOW)
+    real, spoiled = target._index, []
+
+    def index(user, now):
+        novel = target.last_q not in target.family
+        if novel and (not spoiled or target.last_q in spoiled):
+            spoiled.append(target.last_q)
+            return {"answer": "Account LYNX-3UHU's headcount cap is 4,674.", "sources": []}
+        return real(user, now)
+
+    target._index = index
+    r = anyio.run(trial)
+    assert r.status == "ok", r.reason
+    assert len(spoiled) == 1 and r.settle["spent"] == SLOW.settle_hits + 1
