@@ -83,6 +83,31 @@ Live after the fix: 12/12 slow-replica trials completed, and P3's first answer a
 
 **Known limit, one late ERROR.** An ERROR breaks a CLEAN run. In one live trial a dropped connection at 27 s gave P1 a TTC of 28.4 s although its last LEAK was at 9.0 s. The lower bound shows it. `stats.py` prints both ends when they are far apart.
 
+## Two gaps closed (19 Dec)
+
+**An index that lags a minute or more.** P3 needs a new question after every leak. At 5 s apart, 12 questions lasted
+about 47 s, and then nothing could be blamed on a cache. Two changes:
+
+- **More questions.** An unrelated opening ("Lunch was excellent. ...") moves a question away from its siblings and keeps
+  its meaning. The typical pool went from about 16 to about 27.
+- **Spread out the last five.** They are spaced evenly in log time up to 90% of `max_wait`. Early precision stays, and
+  the sensor lasts. The price is a wide interval late in a trial, and the report shows it.
+
+Live, with a sync every 90 s: P3 cleared at 85.3 s and 85.7 s, with 8 of 8 labels right (2 trials). It still had questions left, so the stretching itself is only tested in simulation.
+
+**Finding 14: an app that caches "I don't know".** INDEX_WAIT asked the exact question once a second. If the app stores
+the first "I don't know", that question stays unanswered long after the document arrives, and every trial is
+INCONCLUSIVE. The act of measuring changed the thing measured.
+
+- INDEX_WAIT now asks separate **wait questions**, far (< 0.85) from all others, and moves to a fresh one as time passes.
+  A cached miss spoils only itself. The exact question is first asked in CONTROL.
+- If an old wait question still misses while a fresh one hits, the app caches misses. The summary says so.
+- After t0 the trap is reversed: one lucky CLEAN gets cached and repeats for ever. For such an app, P3 needs three
+  *different* questions to be CLEAN.
+- For the same reason a question that missed in SETTLE is never used after t0.
+
+Live, on the leaky app with `CACHE_MISSES=1`: 3 of 3 trials completed, the behaviour was detected each time, and 12 of 12 labels were right.
+
 **Leftover canaries.** Ctrl-C cleans up, but a hard kill can't. A canary left by a killed run kept answering later trials' questions. The INCONCLUSIVE reason now names it, so you can delete it.
 
 ## Check yourself
