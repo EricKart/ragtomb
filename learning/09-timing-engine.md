@@ -64,7 +64,7 @@ Other rules:
 ```bash
 uv run ragtomb run -c examples/demo.ragtomb.yaml -n 20 --max-wait 90s
 ```
-One line per trial (status, P1 and P3 outcomes, dwell), then a P1 summary. The summary is **naive** for now: nearest-rank p50/p95 over cleared trials, with no censoring. The real Kaplan–Meier statistics are `stats.py`'s job in week 3. Everything goes to `results/<run-id>/events.jsonl`. The exit code is 2 if any trial was inconclusive or errored.
+One line per trial (status, P1 and P3 outcomes, dwell), then a P1 summary. Since 18 Dec the summary comes from `stats.py` (Kaplan–Meier, note [11](11-statistics.md)); the first version simply dropped trials that never cleared. Everything goes to `results/<run-id>/events.jsonl`. The exit code is 2 if any trial was inconclusive or errored.
 
 ## Week 2 done check (6 Dec): passed
 
@@ -81,7 +81,7 @@ SETTLE asks in two stages. First the exact question, until 8 hits in a row: this
 
 Live after the fix: 12/12 slow-replica trials completed, and P3's first answer after t0 was LEAK in all of them. `sync-only` (3), `fixed` (2) and `leaky` (2) gave the expected results.
 
-**Known limit, one late ERROR.** An ERROR breaks a CLEAN run. In one live trial a dropped connection at 27 s gave P1 a TTC of 28.4 s although its last LEAK was at 9.0 s. The lower bound shows it. `stats.py` should use the interval, not only the point.
+**Known limit, one late ERROR.** An ERROR breaks a CLEAN run. In one live trial a dropped connection at 27 s gave P1 a TTC of 28.4 s although its last LEAK was at 9.0 s. The lower bound shows it. `stats.py` prints both ends when they are far apart.
 
 **Leftover canaries.** Ctrl-C cleans up, but a hard kill can't. A canary left by a killed run kept answering later trials' questions. The INCONCLUSIVE reason now names it, so you can delete it.
 

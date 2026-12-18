@@ -94,7 +94,7 @@ svg { display:block; width:100%; height:auto; } svg text { fill:var(--ink); font
 <tr><th>You have</th><th>Do this</th></tr>
 <tr><td>30 minutes</td><td>Read <a href="#problem">The problem</a>, play with the <a href="#layers">request flow lab</a>, then read <a href="#attr">Which layer leaked</a> and the 2-minute explanation in <a href="#interview">Interview practice</a>.</td></tr>
 <tr><td>An afternoon</td><td>Read the concept chapters in order. Use every lab and answer every quiz before moving on.</td></tr>
-<tr><td>A weekend</td><td>Do all of that, run the <a href="#hands">hands-on guide</a>, then start on <code>stats.py</code> using the spec in <a href="#stats">Statistics</a>.</td></tr>
+<tr><td>A weekend</td><td>Do all of that, run the <a href="#hands">hands-on guide</a>, then read <code>stats.py</code> next to <a href="#stats">Statistics</a> and predict what each test checks.</td></tr>
 </table></div>
 <p>Predict before you press anything. A wrong prediction shows you exactly which idea you haven't got yet. When a chapter feels solid, mark it as understood. Your progress and theme are saved in this browser.</p>
 <h3>One example runs through the whole page</h3>
@@ -422,7 +422,7 @@ WHERE user = ANY(d.acl)</code></pre>
 
 <section id="stats" data-g="How ragtomb works" data-t="Statistics across trials">
 <h2>Statistics across trials</h2>
-<p class="mut">The theory behind <code>stats.py</code>, which is still a stub. The summary that <code>ragtomb run</code> prints today is naive.</p>
+<p class="mut">The theory behind <code>stats.py</code>, which makes the summary that <code>ragtomb run</code> prints.</p>
 <h3>Percentiles</h3><p><b>p50</b>: half the trials cleared by this time. <b>p95</b>: 95% did. For leaks the slow tail matters most, because one slow case is still a leak. With 20 trials p95 is the second-slowest trial, so a single unlucky trial can move it a lot. The report should say so.</p>
 <h3>Censoring: the trials that never finished</h3>
 <p>You watched for 60 s and three trials were still leaking. Their TTC is unknown, but it is <em>more than 60 s</em>. This is <b>right-censored</b> data. Dropping those trials deletes your worst results, and calling them 60 invents a number.</p>
@@ -442,12 +442,14 @@ a censored trial leaves n without changing S</code></pre>
 <p>Dropping the two censored trials gives 4, 8, 12 with p50 = 8 s and p95 = 12 s. The system looks far better than it is.</p>
 <div class="lab" id="km"><h3>Lab: Kaplan–Meier</h3><div class="row"><select id="kmP" aria-label="Example data"></select></div><label for="kmT" class="mut">Seconds, separated by commas. Use &gt;60 for "still leaking at 60".</label><input id="kmT" style="width:100%">
 <svg viewBox="0 0 640 250" role="img" aria-label="Survival curve"><g id="kmG"></g></svg><div class="out" id="kmO" aria-live="polite"></div></div>
-<h3>Spec for stats.py</h3>
-<ul><li><b>Input</b>: for one scenario and class, a list of outcomes with <code>status</code>, <code>ttc_s</code>, <code>observed_s</code>, <code>flaps</code>, <code>layer</code>.</li>
-<li><b>cleared</b> is an event at <code>ttc_s</code>. <b>never_cleared</b> is censored at <code>observed_s</code>.</li>
-<li><b>error</b> and <b>inconclusive</b> are left out of the curve, but counted and shown. Hiding them would be dishonest.</li>
-<li><b>Output</b>: curve points, p50 and p95 (or "not reached"), never-cleared count, total flaps, count per layer.</li>
-<li><b>First tests</b>: the worked example above, no censoring (must match plain percentiles), everything censored, an empty list, and a tie between an event and a censoring (the event goes first).</li></ul>
+<h3>Who goes into the curve</h3>
+<div class="tw"><table><tr><th>Trial ended as</th><th>In the curve?</th></tr>
+<tr><td>cleared</td><td>An event at its TTC</td></tr><tr><td>never_cleared</td><td>Censored at the moment we stopped</td></tr>
+<tr><td>Ran out of questions while leaking</td><td>Censored at its last probe</td></tr>
+<tr><td>error, or a failed control</td><td>Left out, but counted under "no result"</td></tr></table></div>
+<div class="box eng"><p><b>Engineer's lens.</b> The first version dropped trials that ran out of questions. But slow trials are the ones that run out, so dropping them deleted the worst results: with 8 s, 10 s and "still leaking at 47 s", p95 came out as 10 s. Of every excluded row, ask: <em>is it missing because of the thing I am measuring?</em></p></div>
+<h3>Two bounds</h3>
+<p>TTC is an interval from the last leak to the first stable clean, so a percentile has a lower bound too. <code>28.4 s (≥ 9.0)</code> says the point is 28 s but the leak may have ended at 9 s. In that trial a dropped connection had broken the clean run. With fewer than 20 trials p95 is just the slowest one, and the summary says so.</p>
 <div class="quiz" data-q="stats"></div>
 </section>
 <section id="code" data-g="The engineering" data-t="Architecture and code">
@@ -459,7 +461,7 @@ a censored trial leaves n without changing S</code></pre>
 <g fill="var(--esoft)" stroke="var(--err)"><rect x="228" y="294" width="190" height="36" rx="7"/><rect x="22" y="342" width="396" height="36" rx="7"/></g>
 <text x="34" y="74">cli.py, config.py: read ragtomb.yaml</text><text x="34" y="126">canary.py</text><text class="m" x="34" y="145">fresh fake document</text><text x="240" y="126">paraphrase.py</text><text class="m" x="240" y="145">P2 and P3 pools</text>
 <text x="34" y="190">trial.py, schedule.py</text><text class="m" x="34" y="208">states, timing, retirement, TTC</text><text x="240" y="253">hooks.py, probes.py</text><text class="m" x="240" y="271">talk to the target</text><text x="34" y="253">detect.py, attribution.py</text><text class="m" x="34" y="271">verdict, then layer</text>
-<text x="34" y="317">events.py → events.jsonl</text><text x="240" y="317">stats.py (to build)</text><text x="34" y="365">report/, adapters/, SLO exit codes (week 4)</text>
+<text x="34" y="317">events.py → events.jsonl</text><text x="240" y="317">stats.py</text><text x="34" y="365">report/, adapters/, SLO exit codes (week 4)</text>
 <g fill="var(--code)" stroke="var(--line)"><rect x="602" y="48" width="236" height="44" rx="7"/><rect x="602" y="112" width="236" height="44" rx="7"/><rect x="602" y="182" width="236" height="32" rx="7"/><rect x="602" y="222" width="236" height="32" rx="7"/><rect x="602" y="262" width="236" height="32" rx="7"/><rect x="602" y="302" width="236" height="32" rx="7"/></g>
 <text x="614" y="75">document API</text><text x="614" y="139">/ask</text><text x="614" y="203">exact cache</text><text x="614" y="243">semantic cache</text><text x="614" y="283">memory</text><text x="614" y="323">index and replica</text>
 <g stroke="var(--muted)" stroke-width="1.6" fill="none" marker-end="url(#ah)"><path d="M418 241C500 235 500 78 600 70"/><path d="M418 254C520 250 515 132 600 130"/><path d="M600 146C560 160 560 268 420 270"/></g>
@@ -467,19 +469,19 @@ a censored trial leaves n without changing S</code></pre>
 <p><b>The boundary to remember:</b> every number comes from public HTTP answers. White-box adapters may later <em>confirm</em> a layer, but never decide whether something leaked.</p>
 <h3>Every module</h3>
 <div class="tw"><table><tr><th>File</th><th class="n">Lines</th><th>Job and the detail worth knowing</th></tr>
-<tr><td><code>cli.py</code></td><td class="n">217</td><td><code>init</code>, <code>check</code>, <code>run</code>. <code>report</code> and <code>demo</code> exit with code 2 until week 4</td></tr>
+<tr><td><code>cli.py</code></td><td class="n">233</td><td><code>init</code>, <code>check</code>, <code>run</code>. <code>report</code> and <code>demo</code> exit with code 2 until week 4</td></tr>
 <tr><td><code>config.py</code></td><td class="n">149</td><td>Strict Pydantic models: a misspelled key is an error, not silently ignored. Secrets come from <code>${ENV}</code> and are redacted in logs</td></tr>
-<tr><td><code>canary.py</code></td><td class="n">245</td><td><code>make_canary()</code> and <code>CanaryFactory</code>, which rejects look-alikes</td></tr>
+<tr><td><code>canary.py</code></td><td class="n">254</td><td><code>make_canary()</code> and <code>CanaryFactory</code>, which rejects look-alikes</td></tr>
 <tr><td><code>paraphrase.py</code></td><td class="n">190</td><td><code>build_probe_sets()</code>: templates, then filter by measured similarity</td></tr>
 <tr><td><code>hooks.py</code></td><td class="n">231</td><td>Fills templates, then runs an HTTP call or shell command. Target failures come back as data, not exceptions</td></tr>
-<tr><td><code>probes.py</code></td><td class="n">130</td><td><code>ProbeClient.ask()</code>: one question, always returns a result</td></tr>
+<tr><td><code>probes.py</code></td><td class="n">140</td><td><code>ProbeClient.ask()</code>: one question, always returns a result</td></tr>
 <tr><td><code>detect.py</code></td><td class="n">205</td><td>Answer → verdict and the rules that fired</td></tr>
 <tr><td><code>schedule.py</code></td><td class="n">101</td><td><code>offsets()</code>, <code>Pacer</code>, <code>sleep_until()</code></td></tr>
 <tr><td><code>trial.py</code></td><td class="n">536</td><td>The state machine, retirement, <code>time_to_clean()</code></td></tr>
 <tr><td><code>attribution.py</code></td><td class="n">122</td><td>Timelines → layer labels</td></tr>
 <tr><td><code>events.py</code></td><td class="n">104</td><td>Append-only log</td></tr>
 <tr><td><code>preflight.py</code></td><td class="n">100</td><td>The steps behind <code>ragtomb check</code></td></tr>
-<tr><td><code>stats.py</code></td><td class="n">6</td><td>Stub, reserved for you. Spec in <a href="#stats">Statistics</a></td></tr></table></div>
+<tr><td><code>stats.py</code></td><td class="n">173</td><td>Survival curve, p50 and p95, counts. Rebuilds everything from the event log</td></tr></table></div>
 <p><b>Reading order:</b> <code>detect.py</code> (pure and small), <code>time_to_clean()</code>, <code>attribution.py</code>, <code>schedule.py</code>, then the rest of <code>trial.py</code>.</p>
 <h3>The config file</h3>
 <pre><code>identities:
@@ -517,13 +519,23 @@ source:
 
 <section id="tests" data-g="The engineering" data-t="Testing strategy">
 <h2>Testing strategy: who tests the tester?</h2>
-<p>A measuring tool that is wrong is worse than none, because people believe it. 194 tests run in about 90 seconds without Docker.</p>
+<p>A measuring tool that is wrong is worse than none, because people believe it. 223 tests run in about 100 seconds without Docker. Five more check ragtomb against the demo's answer key.</p>
 <div class="tw"><table><tr><th>Level</th><th>What it does</th><th>Example</th></tr>
 <tr><td>Pure functions</td><td>Data in, data out</td><td><code>time_to_clean</code> on a hand-written timeline</td></tr>
 <tr><td>Fake HTTP</td><td><code>httpx.MockTransport</code> answers instead of a server</td><td>A 500 becomes ERROR</td></tr>
 <tr><td>Whole trial, fake app</td><td><code>LayeredTarget</code>: caches and a lagging index in about 60 lines</td><td>An exact cache is labelled <code>exact_cache</code></td></tr>
 <tr><td>Live demo</td><td>Real containers with known faults</td><td>sync-only gives 0–20 s</td></tr>
-<tr><td>Ground truth <span class="mut">(to build)</span></td><td>Compare with <code>X-Served-By</code></td><td>At least 95% agreement</td></tr></table></div>
+<tr><td>Ground truth</td><td>Whole runs on the demo, compared with <code>X-Served-By</code></td><td>97.8% of leaks agree (needed 95%)</td></tr></table></div>
+<h3>The answer key</h3>
+<p>The demo app says in a response header which layer answered. ragtomb never reads it while measuring. These five tests compare the two afterwards. Measured on 18–19 December, with 20 trials or more each, except 5 for memory:</p>
+<div class="tw"><table><tr><th>Question</th><th>Needed</th><th>Measured</th></tr>
+<tr><td>Does the named layer match the header?</td><td>95% of leaks</td><td>97.8% (2,598 of 2,657)</td></tr>
+<tr><td>Does the label name the layer that kept leaking longest?</td><td>95%</td><td>84 of 84</td></tr>
+<tr><td>Is memory named when only memory is broken?</td><td>Every trial</td><td>5 of 5</td></tr>
+<tr><td>Does the fixed app ever "leak"?</td><td>Never</td><td>0 leaks in 60 trials</td></tr>
+<tr><td>20 s sync: p95?</td><td>Under 21 s, spread over 0–20</td><td>16.4 s, spread from 0.3 to 20.1 s</td></tr>
+<tr><td>Event sync: every class clean?</td><td>Under 1 s</td><td>Slowest 0.17 s</td></tr></table></div>
+<p>Run them with <code>RAGTOMB_DEMO=1 uv run pytest tests/test_ground_truth.py</code>. They need about 80 minutes, because 20 trials of a 20 s cycle can't be hurried. <code>RAGTOMB_DEMO_TRIALS=1</code> gives a quick smoke test.</p>
 <h3>Every test file</h3>
 <div class="tw"><table><tr><th>File</th><th class="n">Tests</th><th>What it proves</th></tr>
 <tr><td><code>test_detect</code></td><td class="n">81</td><td>Token, number and source variants match, near-misses don't. ERROR wins. Update counts only the old value</td></tr>
@@ -532,12 +544,15 @@ source:
 <tr><td><code>test_schedule</code></td><td class="n">11</td><td>Tiers, jitter limits, concurrency and rate caps</td></tr>
 <tr><td><code>test_settle</code></td><td class="n">10</td><td>A slow replica is waited out, spent questions are never reused, a leftover canary is named</td></tr>
 <tr><td><code>test_memory</code></td><td class="n">12</td><td>A chat that never forgets is labelled <code>memory</code>; a stale index isn't. Source-only leaks are counted</td></tr>
+<tr><td><code>test_stats</code></td><td class="n">22</td><td>The worked example, ties, censoring, and a rebuild from the log</td></tr>
+<tr><td><code>test_exit_codes</code></td><td class="n">4</td><td>The real command against a small fake app: a broken target exits 2, never 0</td></tr>
+<tr><td><code>test_ground_truth</code></td><td class="n">5</td><td>The answer key. Skipped unless <code>RAGTOMB_DEMO=1</code></td></tr>
 <tr><td><code>test_hooks</code></td><td class="n">9</td><td>Templating, escaping, timeouts, ID extraction</td></tr>
 <tr><td><code>test_attribution</code></td><td class="n">11</td><td>Every rule on small timelines such as <code>"LLCCCC"</code></td></tr>
 <tr><td><code>test_paraphrase</code></td><td class="n">8</td><td>Pools respect their distances with the real model</td></tr>
-<tr><td><code>test_probes</code></td><td class="n">7</td><td>No failure is ever read as clean</td></tr>
-<tr><td><code>test_layers</code></td><td class="n">6</td><td>Right layer, retirement, revoke control, update timing</td></tr>
-<tr><td><code>test_canary</code></td><td class="n">4</td><td>Shape, alphabet, look-alike rejection</td></tr>
+<tr><td><code>test_probes</code></td><td class="n">8</td><td>No failure is ever read as clean</td></tr>
+<tr><td><code>test_layers</code></td><td class="n">7</td><td>Right layer, retirement, revoke control, update timing</td></tr>
+<tr><td><code>test_canary</code></td><td class="n">5</td><td>Shape, alphabet, look-alike rejection</td></tr>
 <tr><td><code>test_preflight</code></td><td class="n">3</td><td><code>check</code> cleans up even when it fails</td></tr>
 <tr><td><code>test_events</code></td><td class="n">1</td><td>Round trip, and a damaged last line</td></tr></table></div>
 <h3>Ideas worth stealing</h3>
@@ -549,8 +564,8 @@ source:
 <div class="quiz" data-q="tests"></div>
 </section>
 
-<section id="findings" data-g="The story" data-t="Eleven findings">
-<h2>Eleven findings</h2>
+<section id="findings" data-g="The story" data-t="Thirteen findings">
+<h2>Thirteen findings</h2>
 <p>Each is a real problem met while building. Learn them as stories: symptom, cause, fix, lesson.</p>
 <details open><summary>1. A fresh token is not a fresh canary</summary><p><b>Symptom.</b> A new canary "never got indexed": the app kept answering with the previous run's canary. <b>Cause.</b> Questions differing only in the token scored 0.91–0.97 against each other, above the cache's 0.88. <b>Fix.</b> Vary kind, attribute and unit, and reject canaries that are too similar. <b>Lesson.</b> Unique to a human isn't unique to an embedding.</p></details>
 <details><summary>2. A novel question can be too novel</summary><p><b>Symptom.</b> P3 was clean from the start, even before the delete. <b>Cause.</b> It was so different that retrieval never found the document. <b>Fix.</b> Require at least 0.55 similarity to the document. <b>Lesson.</b> Check that your instrument <em>can</em> detect the thing.</p></details>
@@ -563,6 +578,8 @@ source:
 <details><summary>9. One clean answer doesn't prove retrieval is clean</summary><p><b>Symptom.</b> A system with <em>no cache at all</em> was labelled <code>exact_cache</code> and <code>semantic_cache</code>. <b>Cause.</b> Reads alternated between a clean primary and a stale replica. P3 got one lucky CLEAN, and the next P1 leak looked like it must come from a cache. <b>Fix.</b> Once P3 has flapped, retrieval counts as clean only from the K-th clean of its final run. <b>Lesson.</b> TTC already refused to trust a single clean. Every other part that reads the same signal needs the same caution.</p></details>
 <details><summary>10. The answer repeated our own question</summary><p><b>Symptom.</b> None: no run had shown it. It turned up while asking how a real language model would word its refusals. <b>Cause.</b> Every question names the canary. A model that says "I have no information about Contract VIPER-YVVX" repeats the token, and the detector called that a leak. Such an app would never be clean, and INDEX_WAIT would pass before the document was indexed. The demo says only "I don't know.", which hid it. <b>Fix.</b> The token counts only if the question didn't contain it. The secret number, which no question contains, carries the proof. <b>Lesson.</b> Evidence must be something the other side could only know from the document. And a demo you wrote yourself is politer than reality.</p></details>
 <details><summary>11. Spending the ammunition too early</summary><p><b>Symptom.</b> One live trial in three gave no memory result. <b>Cause.</b> The stale index answered all six P5 questions in 13 s, and each was retired. When the index finally went clean, none were left to ask. <b>Fix.</b> Hold back the last two until retrieval is clean, because only then can a leak point to memory. <b>Lesson.</b> Spend a limited resource where it can still tell you something.</p></details>
+<details><summary>12. The previous trial answered</summary><p><b>Symptom.</b> 2 of 21 leaky trials never found their document. <b>Cause.</b> Two trials in a row drew the same topic. The old document, deleted but still in the stale index, was the closest match to the new question, and the app cached that wrong answer. <b>Fix.</b> A new canary avoids the last three topics. <b>Lesson.</b> The test failed its 5% limit, and the limit was right. Explain a failure before you loosen a threshold.</p></details>
+<details><summary>13. Both sides hung up at the same moment</summary><p><b>Symptom.</b> Now and then a probe failed with "server disconnected", and one such error made a 9 s leak look like 28 s. <b>Cause.</b> Our HTTP client and the server both close idle connections after 5 s, and later in a trial probes are 5 s apart. <b>Fix.</b> The client closes after 2 s. In a test of 1,500 requests, failures went from 25 to 0. <b>Lesson.</b> Two equal timeouts are a race. The side that starts requests should give up first.</p></details>
 </section>
 
 <section id="results" data-g="The story" data-t="Results so far">
@@ -576,12 +593,12 @@ source:
 <tr><td>sync-only</td><td>17–19 s, retrieval</td><td>about 19 s, retrieval</td><td>19–20 s, retrieval</td><td>16/16</td></tr>
 <tr><td>fixed</td><td>clean</td><td>clean</td><td>clean</td><td>10/10</td></tr></table></div>
 <p>The labels match what each profile should produce. One revoke trial showed 24.8 s for P3, more than the 20 s sync. That is the backoff: after a leak at 18.9 s the class waited about 5 s before looking again. The lower bound tells you so.</p>
-<div class="box warn"><p><b>How strong is this evidence?</b> The timing check used 20 trials. The profile comparison used only 1 or 2 trials per scenario, so it shows the tool works but doesn't yet meet the design's own bar: 20 trials and at least 95% agreement with the ground-truth header. Say it that way in an interview.</p></div>
+<div class="box"><p><b>How strong is this evidence?</b> Since 19 December the claims meet the design's own bar: 20 trials per check (5 for memory alone) and at least 95% agreement with the answer key (<a href="#tests">table</a>). The limit: all of it is on our own demo app. No outside app has been tested yet. Say it that way in an interview.</p></div>
 </section>
 <section id="git" data-g="The story" data-t="How the work was shipped">
 <h2>How the work was shipped</h2>
 <div class="tw"><table><tr><th>PRs</th><th>Merged</th><th>What</th></tr>
-<tr><td>1–2</td><td>1 Dec</td><td>Demo stack; week 2 plumbing</td></tr><tr><td>3–4</td><td>6 Dec</td><td>Plumbing brought onto main; journal</td></tr><tr><td>5</td><td>6 Dec</td><td>Leak detector, reviewed before merge</td></tr><tr><td>6–9</td><td>6 Dec</td><td>Schedule, trial, <code>ragtomb run</code>, notes</td></tr><tr><td>10–14</td><td>8 Dec</td><td>Question pools, attribution, revoke and update, notes</td></tr><tr><td>15</td><td>8 Dec</td><td>First version of this page</td></tr><tr><td>16</td><td>16 Dec</td><td>This page becomes interactive</td></tr><tr><td>17–19</td><td>16 Dec</td><td>SETTLE, attribution under flapping, notes</td></tr><tr><td>20</td><td>18 Dec</td><td>New README</td></tr><tr><td>21–24</td><td>18 Dec</td><td>Memory probes, the echo fix, the P5 reserve, notes</td></tr></table></div>
+<tr><td>1–2</td><td>1 Dec</td><td>Demo stack; week 2 plumbing</td></tr><tr><td>3–4</td><td>6 Dec</td><td>Plumbing brought onto main; journal</td></tr><tr><td>5</td><td>6 Dec</td><td>Leak detector, reviewed before merge</td></tr><tr><td>6–9</td><td>6 Dec</td><td>Schedule, trial, <code>ragtomb run</code>, notes</td></tr><tr><td>10–14</td><td>8 Dec</td><td>Question pools, attribution, revoke and update, notes</td></tr><tr><td>15</td><td>8 Dec</td><td>First version of this page</td></tr><tr><td>16</td><td>16 Dec</td><td>This page becomes interactive</td></tr><tr><td>17–19</td><td>16 Dec</td><td>SETTLE, attribution under flapping, notes</td></tr><tr><td>20</td><td>18 Dec</td><td>New README</td></tr><tr><td>21–24</td><td>18 Dec</td><td>Memory probes, the echo fix, the P5 reserve, notes</td></tr><tr><td>25–28</td><td>18–19 Dec</td><td>Statistics, the idle-connection fix, correctness tests, notes</td></tr></table></div>
 <ul><li><b>One module per PR</b>, so each can be understood and reverted alone.</li><li><b>Conventional commits</b>: <code>feat(trial): …</code>, <code>fix(…)</code>, <code>docs(…)</code>.</li><li><b>Every commit passes tests</b>, which keeps <code>git bisect</code> useful.</li><li><b>Real dates</b> only.</li></ul>
 <div class="box"><p><b>The stacked PR mistake.</b> PR 2 was based on PR 1's branch. It was merged into <em>that branch</em>, so "merged" was true while <code>main</code> had none of it. PR 3 repaired this. Always check a PR's base branch.</p></div>
 <p><b>Exit codes</b> are how a CI system will read ragtomb: 0 all targets met, 1 a target missed, 2 broken or inconclusive. 2 differs from 1 because "we couldn't measure" needs a different fix from "it leaks". Today <code>run</code> returns 0 or 2; 1 arrives with the SLO check in week 4.</p>
@@ -605,7 +622,7 @@ source:
 <pre><code>brew install uv gh                      # Docker Desktop must be running too
 cd ~/Documents/ragtomb
 uv sync --extra embed                   # includes the embedding model library (large)
-uv run pytest -q                        # expect: 194 passed
+uv run pytest -q                        # expect: 223 passed, 5 skipped
 uv run ruff check src tests             # expect: All checks passed!</code></pre>
 <h3>2. Start the demo</h3>
 <pre><code>docker compose -f demo/docker-compose.yml --env-file demo/profiles/leaky.env up -d --build
@@ -664,14 +681,11 @@ uv run ragtomb run -c my.yaml -n 3 --max-wait 2m</code></pre>
 
 <section id="road" data-g="What's next" data-t="What is left to build">
 <h2>What is left to build</h2>
-<h3>Finish week 3</h3>
-<div class="tw"><table><tr><th>Item</th><th>Who</th><th>Done when</th></tr>
-<tr><td><code>stats.py</code></td><td>Yours, unless you hand it over</td><td>The five tests in the <a href="#stats">spec</a> pass and <code>run</code> uses it</td></tr>
-<tr><td>Correctness tests</td><td>Yours, unless you hand it over</td><td>At least 95% of leaks agree with <code>X-Served-By</code>; fixed gives zero leaks in 20 trials; event sync clears in under 1 s; errors after t0 give exit code 2</td></tr>
-</table></div>
-<p><b>Done on 18 December:</b> P5 memory probes and the P4 source-only count.</p>
-<div class="box warn"><p><b>Known gap: indexes that lag for about a minute or more.</b> P3 asks a new question after every leak, waiting at most 5 s. Twelve questions last about 47 s. If the index is stale for longer, P3 runs out and no layer can be named. The wait should stretch to fit the pool. Not built yet.</p></div>
-<div class="box"><p><b>Fixed on 16 December.</b> Testing this guide showed that apps that split reads with a slow replica could not be measured. See <a href="#findings">findings 8 and 9</a>. Still open: one failed request late in a trial breaks the clean run and can move TTC a long way. In one live trial a dropped connection at 27 s gave P1 a TTC of 28 s, though its last leak was at 9 s. The lower bound shows it.</p></div>
+<h3>Week 3: done</h3>
+<p>Week 3 is complete: memory probes, source-only counts, statistics and the correctness tests.</p>
+<div class="box warn"><p><b>Known gap: indexes that lag for about a minute or more.</b> P3 asks a new question after every leak, waiting at most 5 s. Twelve questions last about 47 s. If the index is stale for longer, P3 runs out and no layer can be named. The wait should stretch to fit the pool. Not built yet.</p>
+<p><b>Known gap: apps that cache "I don't know".</b> While waiting for the index, ragtomb asks the exact question again and again. An app that caches its misses would keep answering "I don't know" after the document arrives, and every trial would be INCONCLUSIVE. The demo never caches misses, but GPTCache, a week 5 target, may. Not built yet.</p></div>
+<div class="box"><p><b>Fixed on 16 December.</b> Testing this guide showed that apps that split reads with a slow replica could not be measured. See <a href="#findings">findings 8 and 9</a>. One failed request late in a trial breaks the clean run and can move TTC a long way: a dropped connection at 27 s once gave P1 a TTC of 28 s, though its last leak was at 9 s. Our own client was the likely cause (<a href="#findings">finding 13</a>), and that is fixed. A real server error still has this effect. The lower bound shows it.</p></div>
 <h3>Week 4: make it usable</h3>
 <ul><li><b>White-box adapters</b> for pgvector and Redis: <code>contains(canary) → bool</code>, to confirm inferred layers.</li><li><b>Reports</b>: terminal, HTML with survival curves, JSON, and JUnit for CI, all rebuilt from the log.</li><li><b>SLO check</b>: read <code>"delete.p95 &lt; 60s"</code> and set the exit code.</li><li><b><code>ragtomb demo</code></b>: one command, a result in under 60 s.</li><li><b>GitHub Action</b>. First to be cut if time runs out.</li></ul>
 <p>Done when CI fails on leaky and passes on fixed.</p>
@@ -679,7 +693,7 @@ uv run ragtomb run -c my.yaml -n 3 --max-wait 2m</code></pre>
 <ul><li>Measure four real setups: LangChain with pgvector and a Redis semantic cache, LlamaIndex with Qdrant, GPTCache, Open WebUI.</li><li>Test the default <em>and</em> the documented best practice, with versions and configs published.</li><li>Report security problems privately to maintainers first.</li><li>Write the findings post, rewrite the README (it still says week 1), publish to PyPI.</li></ul>
 <p><b>Later, v1.1:</b> delete during ingestion, deleted documents that return after a re-sync, Python hook plugins, a pytest plugin.</p>
 <h3>Open decisions</h3>
-<div class="tw"><table><tr><th>Question</th><th>State</th></tr><tr><td>K = 3 or 5?</td><td>3, adjustable</td></tr><tr><td>Paraphrases from templates or a model?</td><td>Templates: repeatable and free</td></tr><tr><td>Who writes <code>stats.py</code> and the correctness tests?</td><td>Open</td></tr><tr><td>Language model judge for reworded leaks?</td><td>Open; suggested for v1.1</td></tr><tr><td>Licence?</td><td>Open; Apache-2.0 suggested</td></tr><tr><td>Final name?</td><td>Open; <code>ragtomb</code> was free on PyPI on 28 November</td></tr></table></div>
+<div class="tw"><table><tr><th>Question</th><th>State</th></tr><tr><td>K = 3 or 5?</td><td>3, adjustable</td></tr><tr><td>Paraphrases from templates or a model?</td><td>Templates: repeatable and free</td></tr><tr><td>Language model judge for reworded leaks?</td><td>Open; suggested for v1.1</td></tr><tr><td>Licence?</td><td>Open; Apache-2.0 suggested</td></tr><tr><td>Final name?</td><td>Open; <code>ragtomb</code> was free on PyPI on 28 November</td></tr></table></div>
 </section>
 
 <section id="interview" data-g="Master it" data-t="Interview practice">
