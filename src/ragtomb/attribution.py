@@ -23,8 +23,8 @@ the fresh one. Then retrieval counts as clean only from the K-th CLEAN of P3's f
 (finding 9: with no cache at all, flapping reads were labelled exact_cache and semantic_cache).
 
 If P3 has no verdict at a moment (exhausted, or not probed yet), that moment is no evidence either way.
-So a class whose every leak came before P3's first verdict is "unknown" if that verdict was CLEAN: the index
-may have cleared in between, or a cache may have answered. "retrieval" needs a P3 that leaked (finding 15).
+So "retrieval" needs a P3 that leaked. Without one, and with no leak after a clean P3, the layer is "unknown":
+the index may have cleared before P3 was asked, or a cache may have answered (finding 15).
 """
 
 from __future__ import annotations
@@ -96,11 +96,7 @@ def attribute(obs: Mapping[str, Sequence[TObs]], k: int = 3) -> dict[str, str]:
         return t >= clean_from and p3.at(t) == Verdict.CLEAN.value
 
     leak = Verdict.LEAK.value
-    p3_clean_first = next((x.verdict for x in sorted(p3_obs, key=lambda x: x.t)
-                           if x.verdict != Verdict.ERROR.value), None) == Verdict.CLEAN.value
-
-    def no_evidence(t: float) -> bool:
-        return p3_clean_first and p3.at(t) in (None, Verdict.ERROR.value)
+    p3_leaked = any(x.verdict == leak for x in p3_obs)
 
     # P2 as evidence of a semantic cache: a P2 leak counts only if retrieval was already clean when it
     # was sent. A P2 leak served by retrieval says nothing about caches, and as "latest P2 state" it
@@ -119,8 +115,7 @@ def attribute(obs: Mapping[str, Sequence[TObs]], k: int = 3) -> dict[str, str]:
             continue
         after_retrieval_clean = [x for x in leaks if retrieval_clean(x.t)]
         if not after_retrieval_clean:
-            out[pc] = (REPLICA if p3_flapped else
-                       UNKNOWN if all(no_evidence(x.t) for x in leaks) else RETRIEVAL)
+            out[pc] = REPLICA if p3_flapped else RETRIEVAL if p3_leaked else UNKNOWN
         elif pc == "P2":
             out[pc] = SEMANTIC
         elif pc == "P5":
