@@ -165,3 +165,10 @@ def test_update_measures_old_value_and_time_to_new_value(tmp_path):
     p1 = r.outcomes["P1"]
     assert p1.status == "cleared" and abs(p1.ttc_s - 0.3) < 0.15
     assert p1.new_value_s is not None and abs(p1.new_value_s - p1.ttc_s) < 0.1
+
+
+def test_every_event_names_its_trial_and_scenario(tmp_path):
+    """Trial numbers restart per scenario, so a probe without one can't be traced back."""
+    run(tmp_path, scenario="revoke")
+    evs = list(read_events(tmp_path / "r1" / "events.jsonl"))
+    assert {(e["trial"], e.get("scenario", e.get("result", {}).get("scenario"))) for e in evs} == {(0, "revoke")}

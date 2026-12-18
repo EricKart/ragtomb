@@ -66,3 +66,10 @@ def test_factory_gives_up_loudly():
     f = cn.CanaryFactory(lambda ts: [[1.0, 0.0] for _ in ts], max_attempts=5, seed=1)
     with pytest.raises(RuntimeError, match="similarity checks"):
         f.new()
+
+
+def test_factory_does_not_reuse_a_recent_topic():
+    """Finding 12: the last trial's deleted document, still in a stale index, answers for a same-topic canary."""
+    f = cn.CanaryFactory(seed=1)
+    topics = [f.new().attribute for _ in range(60)]
+    assert all(len(set(topics[i:i + 4])) == 4 for i in range(57)) and len(set(topics)) == len(cn.ATTRIBUTES)

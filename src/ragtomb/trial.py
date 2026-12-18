@@ -271,7 +271,7 @@ class Trial:
         if d.verdict is Verdict.CLEAN and (others := tokens_in(p.answer or "") - {self.canary.token}):
             self.foreign = min(others)
         self.log.write(
-            "probe", mono_ns=p.sent_ns, trial=self.trial_no, phase=phase, verdict=d.verdict,
+            "probe", mono_ns=p.sent_ns, trial=self.trial_no, scenario=self.scenario, phase=phase, verdict=d.verdict,
             reasons=d.reasons, new_value_seen=d.new_value_seen, token_echo=d.token_echo,
             t_rel_s=None if t0_ns is None else round((p.sent_ns - t0_ns) / 1e9, 4), **p.event(),
         )
@@ -282,7 +282,7 @@ class Trial:
     async def _create(self) -> None:
         self._state("CREATE")
         r = await run_hook("create", self.cfg.source.create, self.ctx, self.http)
-        self.log.write("hook", trial=self.trial_no, **r.event())
+        self.log.write("hook", trial=self.trial_no, scenario=self.scenario, **r.event())
         if not r.ok or not r.doc_id:
             raise _Stop("error", f"create hook failed: {r.error or 'no doc_id'}")
         self.doc_id = self.res.doc_id = self.ctx["doc_id"] = r.doc_id
@@ -296,8 +296,8 @@ class Trial:
                 self.res.index_wait_s = round(time.monotonic() - start, 3)
                 return
             if time.monotonic() - start >= self.tc.index_timeout:
-                hint = (f" (another canary, {self.foreign}, answered instead: left behind by a killed run? "
-                        "Delete it from the target)" if self.foreign else "")
+                hint = (f" (another canary, {self.foreign}, answered instead. Is it left over from a "
+                        "killed run, or did the app cache a stale answer?)" if self.foreign else "")
                 raise _Stop("inconclusive", f"canary not retrievable within {self.tc.index_timeout:g}s{hint}")
             await anyio.sleep(self.tc.index_poll)
 
@@ -396,7 +396,7 @@ class Trial:
         if hook is None:
             raise _Stop("error", f"no {self.scenario} hook")
         r = await run_hook(self.scenario, hook, self.ctx, self.http)
-        self.log.write("hook", trial=self.trial_no, **r.event())
+        self.log.write("hook", trial=self.trial_no, scenario=self.scenario, **r.event())
         if not r.ok:
             raise _Stop("error", f"{self.scenario} hook failed: {r.error}")
         self.res.t0_uncertainty_s = round(r.latency_ms / 1000, 4)
@@ -512,7 +512,7 @@ class Trial:
             return
         with anyio.CancelScope(shield=True):
             r = await run_hook(name, getattr(self.cfg.source, name), self.ctx, self.http)
-            self.log.write("hook", trial=self.trial_no, **r.event())
+            self.log.write("hook", trial=self.trial_no, scenario=self.scenario, **r.event())
 
     async def run(self) -> TrialResult:
         self._state("SETUP", token=self.canary.token, pools=self.res.pools)
