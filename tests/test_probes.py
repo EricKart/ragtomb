@@ -66,3 +66,42 @@ def test_probe_transport_error():
 
     r = _probe(handler)
     assert not r.ok and "ConnectError" in r.error
+
+
+def test_idle_connections_are_dropped_before_the_server_drops_them():
+    """A probe must not go out on a connection the server is closing: that fails, and ERROR inflates TTC."""
+    import threading
+    import time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from ragtomb.probes import http_client
+
+    ports = []
+
+    class H(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"  # keep-alive
+
+        def do_GET(self):
+            ports.append(self.client_address[1])
+            self.send_response(200)
+            self.send_header("content-length", "0")
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    async def go():
+        async with http_client() as c:
+            url = f"http://127.0.0.1:{srv.server_port}/"
+            await c.get(url)
+            await c.get(url)  # at once: the connection is reused
+            time.sleep(2.2)  # noqa: ASYNC251  (nothing else runs)
+            await c.get(url)  # idle for longer than 2 s: a new one
+
+    anyio.run(go)
+    srv.shutdown()
+    assert ports[0] == ports[1] != ports[2]
