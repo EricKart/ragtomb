@@ -1,0 +1,6 @@
+# Used by test_ground_truth.py: publish only the app, on a port that cannot clash with a running demo.
+services:
+  app: { ports: !override ["${RAGTOMB_DEMO_PORT:-8100}:8000"] }
+  redis: { ports: !reset [] }
+  pg-primary: { ports: !reset [] }
+  pg-replica: { ports: !reset [] }

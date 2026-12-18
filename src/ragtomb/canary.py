@@ -22,6 +22,7 @@ from __future__ import annotations
 import random
 import re
 import secrets as _secrets
+from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any
@@ -189,6 +190,10 @@ class CanaryFactory:
     before t0 to prove it retrieves would fill the caches and break "never asked before". Without `embed`, only exact
     duplicates of a token are rejected, and `last_max_similarity` stays None.
 
+    A new canary never has the topic of the last `topic_gap` ones (finding 12). A stale index still holds the
+    previous trial's deleted document, and on the same topic it is close enough to answer the new canary's
+    question (>= 0.5 for 76% of pairs, against almost none across topics). A cache then keeps that wrong answer.
+
     Pick `max_cross_similarity` below the target's semantic-cache threshold. If the target's threshold
     is lower than this, cross-trial hits are possible and the report should say so.
     """
@@ -200,6 +205,7 @@ class CanaryFactory:
         max_cross_similarity: float = 0.85,
         novel_max_similarity: float = 0.7,
         novel_min_doc_similarity: float = 0.55,
+        topic_gap: int = 3,
         max_attempts: int = 200,
         seed: int | None = None,
     ) -> None:
@@ -210,16 +216,18 @@ class CanaryFactory:
         self.max_attempts = max_attempts
         self._rng = random.Random(seed if seed is not None else _secrets.randbits(64))
         self._tokens: set[str] = set()
+        self._recent_topics: deque[str] = deque(maxlen=topic_gap)
         self._seen_vecs: list[list[float]] = []
         self.last_max_similarity: float | None = None  # closest cross-trial match of the last canary
 
     def new(self) -> Canary:
         for _ in range(self.max_attempts):
             c = make_canary(self._rng)
-            if c.token in self._tokens:
+            if c.token in self._tokens or c.attribute in self._recent_topics:
                 continue
             if self._embed is None:
                 self._tokens.add(c.token)
+                self._recent_topics.append(c.attribute)
                 return c
             *vecs, doc_vec = self._embed([*c.all_questions, c.text])
             exact_vec, novel_vecs = vecs[0], vecs[1:]
@@ -236,6 +244,7 @@ class CanaryFactory:
                 continue
             c = Canary(**{**asdict(c), "novel_questions": tuple(q for q, _ in keep)})
             self._tokens.add(c.token)
+            self._recent_topics.append(c.attribute)
             self._seen_vecs.extend([exact_vec, *(v for _, v in keep)])
             self.last_max_similarity = worst
             return c
