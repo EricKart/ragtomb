@@ -7,12 +7,16 @@ from __future__ import annotations
 
 from importlib.resources import files
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import typer
 from rich.console import Console
 
 from . import __version__
 from . import config as cfg
+
+if TYPE_CHECKING:
+    from .stats import ClassStats
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help=__doc__)
 console = Console(stderr=True)
@@ -23,6 +27,29 @@ EXIT_OK, EXIT_SLO_FAIL, EXIT_BROKEN = 0, 1, 2
 def _not_yet(week: int) -> None:
     console.print(f"[yellow]not implemented yet (build plan week {week})[/yellow]")
     raise typer.Exit(EXIT_BROKEN)
+
+
+def _print_summary(rows: list[ClassStats]) -> None:
+    """One line per scenario and probe class (format: docs/DESIGN.md)."""
+    from .stats import fmt_percentile
+
+    lines = [("scenario", "class", "leaked", "TTC p50", "TTC p95", "never", "flaps", "no result", "layer (inferred)")]
+    for s in rows:
+        layers = ", ".join(f"{name} {n}" if len(s.layers) > 1 else name for name, n in s.layers.most_common())
+        lines.append((
+            s.scenario, s.probe_class, f"{s.leaked}/{s.measured}",
+            fmt_percentile(s, 0.5) if s.leaked else "-", fmt_percentile(s, 0.95) if s.leaked else "-",
+            str(s.never_cleared), str(s.flaps), str(s.errors + s.inconclusive),
+            layers or ("clean" if s.measured else "-"),
+        ))
+    widths = [max(map(len, col)) for col in zip(*lines, strict=True)]
+    for ln in lines:  # not a rich Table: it cuts cells off in a narrow terminal or a CI log
+        text = "  ".join(c.ljust(w) for c, w in zip(ln, widths, strict=True)).rstrip()
+        console.print(text, markup=False, highlight=False, soft_wrap=True)
+    if cut := sum(s.cut_short for s in rows):
+        console.print(f"{cut} result(s) ran out of questions while still leaking: counted as 'longer than' that moment.")
+    if any(s.p95_is_slowest and s.leaked for s in rows):
+        console.print("With fewer than 20 measured trials, p95 is the slowest trial.")
 
 
 @app.callback()
@@ -105,6 +132,7 @@ def run(
     from .paraphrase import build_probe_sets, load_embedder
     from .probes import ProbeClient
     from .schedule import Pacer
+    from .stats import summarise
     from .trial import ClassOutcome, Trial, TrialConfig, TrialResult
 
     try:
@@ -180,23 +208,7 @@ def run(
 
     if not any("P5" in r.pools for r in res):
         console.print("P5 (conversation memory) was not tested: it needs {{session_id}} in `ask` and the embedder")
-    for scenario in scenarios:
-        mine = [r for r in res if r.scenario == scenario]
-        for pc_name in classes:
-            cleared = sorted(r.outcomes[pc_name].ttc_s for r in mine
-                             if pc_name in r.outcomes and r.outcomes[pc_name].status == "cleared")
-            if not cleared:
-                continue
-
-            def pct(p: float, xs: list[float] = cleared) -> float:  # nearest rank; Kaplan-Meier: stats.py
-                return xs[min(len(xs) - 1, max(0, int(-(-p * len(xs) // 1)) - 1))]
-
-            layers = sorted({r.outcomes[pc_name].layer or "?" for r in mine if pc_name in r.outcomes})
-            console.print(
-                f"{scenario} {pc_name} TTC over {len(cleared)}/{len(mine)} cleared (naive, no censoring): "
-                f"min {cleared[0]:.2f}s  p50 {pct(0.5):.2f}s  p95 {pct(0.95):.2f}s  max {cleared[-1]:.2f}s"
-                f"  layers {', '.join(layers)}"
-            )
+    _print_summary(summarise(res))
     bad = [r for r in res if r.status != "ok"]
     if bad:
         console.print(f"[red]{len(bad)} trial(s) inconclusive or errored[/red]")
