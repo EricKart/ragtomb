@@ -94,9 +94,9 @@ def check(
         return
 
     import anyio
-    import httpx
 
     from .preflight import Step, run_checks
+    from .probes import http_client
 
     marks = {True: "[green]PASS[/green]", False: "[red]FAIL[/red]", None: "[yellow]SKIP[/yellow]"}
 
@@ -104,7 +104,7 @@ def check(
         console.print(f"  {marks[s.ok]}  {s.name}: {s.detail}")
 
     async def go() -> list[Step]:
-        async with httpx.AsyncClient() as client:
+        async with http_client() as client:
             return await run_checks(c, client=client, index_timeout=index_timeout, on_step=show)
 
     steps = anyio.run(go)
@@ -125,12 +125,11 @@ def run(
 ) -> None:
     """Run the configured scenarios and write results/<run-id>/events.jsonl."""
     import anyio
-    import httpx
 
     from .canary import CanaryFactory
     from .events import EventLog
     from .paraphrase import build_probe_sets, load_embedder
-    from .probes import ProbeClient
+    from .probes import ProbeClient, http_client
     from .schedule import Pacer
     from .stats import summarise
     from .trial import ClassOutcome, Trial, TrialConfig, TrialResult
@@ -180,7 +179,7 @@ def run(
 
     async def go() -> list[TrialResult]:
         out: list[TrialResult] = []
-        async with httpx.AsyncClient() as http:
+        async with http_client() as http:
             pc = ProbeClient(c, http)
             for scenario in scenarios:
                 for i in range(n):

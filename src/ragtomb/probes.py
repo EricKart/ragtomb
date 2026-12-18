@@ -20,6 +20,16 @@ from .config import Config
 from .hooks import TemplateError, jsonpath, render
 
 
+def http_client() -> httpx.AsyncClient:
+    """The HTTP client for a run. Idle connections are dropped after 2 s, sooner than servers drop them.
+
+    httpx and uvicorn both default to 5 s, and late in a trial probes are 5 s apart. So the server could close a
+    connection just as a probe went out on it: 25 of 1,500 requests failed in a test, none with 2 s. Each
+    failure is an ERROR, which breaks a CLEAN run and inflates TTC (once from 9 s to 28 s).
+    """
+    return httpx.AsyncClient(limits=httpx.Limits(keepalive_expiry=2.0))
+
+
 class ProbeClass(StrEnum):
     P1 = "P1"  # exact warm-up text
     P2 = "P2"  # paraphrase, never asked before t0
