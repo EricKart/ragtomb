@@ -130,6 +130,15 @@ class Config(_Strict):
     whitebox: dict[str, dict[str, Any]] = Field(default_factory=dict)
     run: Run = Field(default_factory=Run)
 
+    @field_validator("whitebox")
+    @classmethod
+    def _stores_are_readable(cls, v: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+        from .adapters import parse
+
+        for name, raw in v.items():
+            parse(name, raw)
+        return v
+
     @model_validator(mode="after")
     def _scenario_hooks(self) -> Config:
         need = {"delete": "delete", "revoke": "revoke", "update": "update"}
@@ -153,5 +162,11 @@ def load(path: str | Path, env: dict[str, str] | None = None) -> Config:
 
 
 def redacted(path: str | Path) -> dict[str, Any]:
-    """The config as written, with every ${VAR} replaced by *** (safe for reports)."""
-    return substitute_env(load_raw(path), redact=True)
+    """The config as written, with every ${VAR} replaced by *** (safe for reports).
+
+    Store addresses are hidden whole: a password is often typed straight into them.
+    """
+    out = substitute_env(load_raw(path), redact=True)
+    for store in (out.get("whitebox") or {}).values():
+        store.update({k: "***" for k in ("dsn", "url") if k in store})
+    return out

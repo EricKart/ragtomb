@@ -22,6 +22,7 @@ from pathlib import Path
 import anyio
 import yaml
 
+from .adapters import StoreError, open_stores
 from .config import Config
 from .events import EventLog
 from .paraphrase import load_embedder
@@ -142,13 +143,23 @@ def run_demo(stack: Stack, results: Path, n: int, say: Callable[[str], None],
         raise DemoError(f"the demo app did not start:\n{out.strip()[-1500:]}")
     say(f"app ready: {len(trials)} test documents go in, then {n} are deleted and {n} have access revoked")
 
+    try:
+        stores = open_stores(cfg.whitebox)
+    except StoreError:  # the demo works without; it just can't confirm what it inferred
+        stores = []
+
     async def go(log: EventLog) -> None:
         async with http_client() as http:
-            await run_together(cfg, http, log, TRIAL, trials, Pacer(max_in_flight=12, max_rate=40), on_result)
+            await run_together(cfg, http, log, TRIAL, trials, Pacer(max_in_flight=12, max_rate=40), on_result,
+                               stores)
 
     with EventLog.for_run(results) as log:
         log.write("run_start", config=raw, trials=n, scenarios=list(SCENARIOS), tc=TRIAL.__dict__, slo=None, demo=True)
-        anyio.run(go, log)
+        try:
+            anyio.run(go, log)
+        finally:
+            for s in stores:
+                s.close()
         return log.path
 
 

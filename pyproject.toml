@@ -18,6 +18,8 @@ dependencies = [
 [project.optional-dependencies]
 # Paraphrase filtering needs the target's embedder. Kept optional because torch is large.
 embed = ["sentence-transformers>=3"]
+# Looking inside Postgres and Redis to confirm the inferred layer.
+whitebox = ["psycopg[binary]>=3.2", "redis>=5"]
 
 [project.scripts]
 ragtomb = "ragtomb.cli:app"

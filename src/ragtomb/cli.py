@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from importlib.resources import files
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import typer
 from rich.console import Console
@@ -15,10 +16,24 @@ from rich.markup import escape
 from . import __version__
 from . import config as cfg
 
+if TYPE_CHECKING:
+    from .adapters import Store
+
 app = typer.Typer(no_args_is_help=True, add_completion=False, help=__doc__)
 console = Console(stderr=True)
 
 EXIT_OK, EXIT_SLO_FAIL, EXIT_BROKEN = 0, 1, 2
+
+
+def _open_stores(c: cfg.Config) -> list[Store]:
+    """The stores under `whitebox`, or none with a warning: they only confirm layers, so a run goes on without."""
+    from .adapters import StoreError, open_stores
+
+    try:
+        return open_stores(c.whitebox)
+    except StoreError as e:
+        console.print(f"[yellow]layers will not be confirmed:[/yellow] {escape(str(e))}", highlight=False)
+        return []
 
 
 @app.callback()
@@ -72,11 +87,17 @@ def check(
     def show(s: Step) -> None:
         console.print(f"  {marks[s.ok]}  {s.name}: {s.detail}")
 
+    stores = _open_stores(c)
+
     async def go() -> list[Step]:
         async with http_client() as client:
-            return await run_checks(c, client=client, index_timeout=index_timeout, on_step=show)
+            return await run_checks(c, client=client, index_timeout=index_timeout, on_step=show, stores=stores)
 
-    steps = anyio.run(go)
+    try:
+        steps = anyio.run(go)
+    finally:
+        for s in stores:
+            s.close()
     if any(s.ok is False for s in steps):
         console.print("[red]check failed[/red]")
         raise typer.Exit(EXIT_BROKEN)
@@ -143,6 +164,8 @@ def run(
     log.write("run_start", config=cfg.redacted(config), trials=n, scenarios=scenarios, tc=tc.__dict__, slo=rules,
               embedder=c.run.embedder if embed else None)
 
+    stores = _open_stores(c)
+
     def fmt(o: ClassOutcome | None) -> str:
         if o is None:
             return "-"
@@ -153,7 +176,8 @@ def run(
         if o.source_only:
             txt += f" sources-only={o.source_only}"
         # \[ so Rich prints the brackets instead of reading "[exact_cache]" as a style tag
-        return txt + (f" \\[{o.layer}]" if o.layer and o.layer not in ("clean", "unknown") else "")
+        return txt + (f" \\[{o.layer}]" if o.layer and o.layer not in ("clean", "unknown") else "") + (
+            {"confirmed": " ✓", "contradicted": " ✗"}.get(o.inside or "", ""))
 
     def show(r: TrialResult) -> None:
         extra = f" bob-control {r.control_b}" if r.control_b else ""
@@ -168,12 +192,14 @@ def run(
 
     async def go() -> None:
         async with http_client() as http:
-            await run_one_by_one(c, http, log, tc, scenarios, n, embed, show)
+            await run_one_by_one(c, http, log, tc, scenarios, n, embed, show, stores)
 
     try:
         anyio.run(go)
     finally:
         log.close()
+        for s in stores:
+            s.close()
 
     r = load_report(log.path)
     console.print()

@@ -78,6 +78,8 @@ class ClassStats:
     flaps: int = 0
     source_only: int = 0
     layers: Counter[str] = field(default_factory=Counter)  # inferred layer -> leaking trials
+    confirmed: int = 0  # leaking trials whose layer a look inside the stores confirmed
+    contradicted: int = 0
     curve: list[tuple[float, float]] = field(default_factory=list)
     watched_s: float = 0.0  # the longest any measured trial was followed (to clean, or to giving up)
     p50: float | None = None  # None: not reached
@@ -125,6 +127,8 @@ def class_stats(scenario: str, probe_class: str, results: Iterable[TrialResult])
         if o.leaks:
             st.leaked += 1
             st.layers[o.layer or "unknown"] += 1
+            st.confirmed += o.inside == "confirmed"
+            st.contradicted += o.inside == "contradicted"
 
     if not point:
         return st

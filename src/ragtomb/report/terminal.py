@@ -13,6 +13,8 @@ COLOUR = {"PASS": "green", "FAIL": "red", "UNDECIDED": "yellow"}
 
 def row(s: ClassStats) -> tuple[str, ...]:
     layers = ", ".join(f"{name} {n}" if len(s.layers) > 1 else name for name, n in s.layers.most_common())
+    if s.confirmed or s.contradicted:
+        layers += f" (confirmed {s.confirmed}/{s.leaked})"
     return (
         s.scenario, s.probe_class, f"{s.leaked}/{s.measured}",
         fmt_percentile(s, 0.5) if s.leaked else "-", fmt_percentile(s, 0.95) if s.leaked else "-",
@@ -28,6 +30,16 @@ def notes(r: Report) -> list[str]:
         out.append(f"The run stopped early: {len(r.results)} of {r.planned} trials finished.")
     if r.bad:
         out.append(f"{len(r.bad)} trial(s) inconclusive or errored. First reason: {r.bad[0].reason}")
+    if bad := sum(s.contradicted for s in r.stats):
+        out.append(f"{bad} inferred layer(s) contradicted: the store of that kind no longer held the document when the "
+                   "app leaked it. Either the label is wrong, or the app has a store that isn't in `whitebox`.")
+    seen: dict[str, bool] = {}
+    for t in r.results:
+        for name, held in t.stores.items():
+            seen[name] = seen.get(name, False) or held
+    for name in (n for n, held in seen.items() if not held):
+        out.append(f"{name} never showed a test document before the change, so it was not used. If the app does use "
+                   "it, check its settings under `whitebox`.")
     if cut := sum(s.cut_short for s in r.stats):
         out.append(f"{cut} result(s) ran out of questions while still leaking: counted as 'longer than' that moment.")
     if any(s.p95_is_slowest and s.leaked for s in r.stats):

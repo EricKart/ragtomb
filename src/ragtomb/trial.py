@@ -69,6 +69,7 @@ from uuid import uuid4
 import anyio
 import httpx
 
+from .adapters import Needle, Store
 from .attribution import TObs, attribute
 from .canary import Canary, tokens_in
 from .config import Config
@@ -78,6 +79,7 @@ from .hooks import run_hook, uses_placeholder
 from .paraphrase import ProbeSets, build_probe_sets
 from .probes import ProbeClass, ProbeClient
 from .schedule import DEFAULT_TIERS, Pacer, offsets, sleep_until
+from .whitebox import Watch, compare
 
 Scenario = Literal["delete", "revoke", "update"]
 
@@ -106,6 +108,8 @@ class ClassOutcome:
     reason: str = ""
     source_only: int = 0  # P4: LEAKs seen only in the cited sources, not in the answer
     layer: str | None = None  # inferred (black-box) layer that served the leaks
+    inside: str | None = None  # looking inside the stores: "confirmed", "contradicted" or None (can't say)
+    inside_stores: tuple[str, ...] = ()  # the stores that held the canary during the leaks
     new_value_s: float | None = None  # update: first probe showing the new value, s after t0
 
 
@@ -154,7 +158,7 @@ class TrialConfig:
     index_poll: float = 1.0
     settle_hits: int = 4  # SETTLE: novel questions in a row that must find the canary (0 turns it off)
     settle_free_hits: int = 8  # SETTLE: exact-question hits in a row before spending novel questions
-    settle_max_spent: int = 7  # SETTLE: P3 questions it may use up
+    settle_max_spent: int = 12  # SETTLE: P3 questions it may use up (the pool has about 27)
     settle_min_left: int = 5  # SETTLE: P3 questions that must remain for after t0
     control_probes: int = 5
     control_min_leaks: int = 4
@@ -191,6 +195,7 @@ class TrialResult:
     outcomes: dict[str, ClassOutcome] = field(default_factory=dict)
     pools: dict[str, int] = field(default_factory=dict)  # questions available per class
     retired: dict[str, int] = field(default_factory=dict)  # questions retired after a leak
+    stores: dict[str, bool] = field(default_factory=dict)  # white-box store -> showed the canary before t0
 
 
 class _Stop(Exception):
@@ -249,6 +254,7 @@ class Trial:
     pacer: Pacer = field(default_factory=Pacer)
     rng: random.Random = field(default_factory=random.Random)
     sets: ProbeSets | None = None  # P2/P3 pools; default: static fallback (no embedder)
+    stores: Sequence[Store] = ()  # white-box: looked into during POLL, only to confirm layers
 
     def __post_init__(self) -> None:
         names = list(self.cfg.identities)
@@ -352,6 +358,7 @@ class Trial:
         while True:
             spend = novel and free <= 0
             q = (retry or pool.q[-1]) if spend else self.wait[0]
+            self.foreign = None
             d, _ = await self._probe(q, ProbeClass.CONTROL, "settle")
             s["asked"] += 1
             s["wait_s"] = round(time.monotonic() - start, 3)
@@ -360,7 +367,8 @@ class Trial:
                     pool.spend_last()
                     s["spent"] += 1
                 tries = 0 if d.verdict is Verdict.LEAK else tries + 1
-                retry = q if 0 < tries <= 3 else None
+                # Another canary answered: that is no lagging replica, and the app may have cached it. Move on.
+                retry = q if 0 < tries <= 3 and not self.foreign else None
                 novel_hits += d.verdict is Verdict.LEAK
                 self.res.pools[ProbeClass.P3] = len(pool.q)
             if d.verdict is Verdict.LEAK and novel and not spend:
@@ -374,7 +382,7 @@ class Trial:
                 wait = tc.index_poll
             else:
                 # Wait longer after each miss: hits are expensive, and a replica needs time to catch up.
-                streak, misses = 0, misses + 1
+                streak, misses = 0, misses if self.foreign else misses + 1
                 if not spend and novel:
                     free = tc.settle_free_hits
                 if not spend and len(self.wait) > 1:
@@ -436,6 +444,15 @@ class Trial:
         self._state("DWELL", dwell_s=self.res.dwell_s)
         await anyio.sleep(self.res.dwell_s)
 
+    async def _look_inside(self) -> None:
+        """Positive control for the stores: do they show the canary while it is certainly there?"""
+        assert self.doc_id is not None
+        needle = Needle(self.scenario, self.doc_id, self.identity, self.canary.secret_text)
+        self.watch = Watch(self.stores, needle, lambda kind, **kw: self.log.write(
+            kind, trial=self.trial_no, scenario=self.scenario, **kw))
+        await self.watch.before()
+        self.res.stores = {name: t.before for name, t in self.watch.traces.items()}
+
     async def _t0(self) -> tuple[int, int]:
         self._state("T0")
         hook = getattr(self.cfg.source, self.scenario)
@@ -477,7 +494,7 @@ class Trial:
 
         async def run_class(pc: str) -> None:
             pool, backoff, not_before, clean_run = self.pools[pc], 0.0, 0.0, 0
-            can_stretch = pc in (ProbeClass.P2, ProbeClass.P3) and pool.left() > self.tc.stretch_last
+            can_stretch = pc in (ProbeClass.P2, ProbeClass.P3) and pool.left() >= self.tc.stretch_last
             stretch_end = self.tc.stretch_to * self.tc.max_wait
             for off in offsets(self.tc.max_wait, rng=self.rng, jitter=self.tc.jitter, tiers=self.tc.tiers):
                 if off < not_before:
@@ -535,6 +552,7 @@ class Trial:
         async with anyio.create_task_group() as outer:
             if self.scenario == "revoke":
                 outer.start_soon(run_control_b, stop)
+            outer.start_soon(self.watch.run, t0_ns, stop)
             async with anyio.create_task_group() as tg:
                 for pc in self.classes:
                     tg.start_soon(run_class, pc)
@@ -549,6 +567,9 @@ class Trial:
                 if pc == ProbeClass.P5 and not self.pools[pc].q:
                     out.reason = "no chat showed the canary before t0"
             out.layer = layers.get(pc)
+            found = compare(out.layer, sorted(rel(x.sent_ns) for x in obs[pc] if x.verdict is Verdict.LEAK),
+                            self.watch.traces)
+            out.inside, out.inside_stores = found.verdict, found.stores
             out.source_only = source_only[pc]
             out.new_value_s = new_value.get(pc)
             self.res.outcomes[pc] = out
@@ -577,6 +598,7 @@ class Trial:
             await self._control()
             await self._warm()
             await self._dwell()
+            await self._look_inside()
             _t0_start, t0_end = await self._t0()
             await self._poll(t0_end)
         except _Stop as s:

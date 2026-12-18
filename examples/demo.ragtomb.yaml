@@ -30,10 +30,13 @@ source:
   cleanup:
     http: { method: DELETE, url: "http://localhost:8000/docs/{{doc_id}}" }   # 404 is fine
 
-whitebox:
-  pgvector:         { dsn: "postgresql://postgres:postgres@localhost:5432/rag", table: chunks, match: "metadata->>'doc_id' = %(doc_id)s" }
-  pgvector_replica: { dsn: "postgresql://postgres:postgres@localhost:5433/rag", table: chunks, match: "metadata->>'doc_id' = %(doc_id)s" }
-  redis_cache:      { url: "redis://localhost:6379", scan: "cache:*" }
+whitebox:   # optional; only confirms which layer leaked (needs ragtomb[whitebox])
+  pgvector:         { dsn: "postgresql://postgres:postgres@localhost:5432/rag", table: chunks, text: text,
+                      match: "metadata->>'doc_id' = %(doc_id)s", readable: "%(identity)s = ANY(acl)" }
+  pgvector_replica: { dsn: "postgresql://postgres:postgres@localhost:5433/rag", table: chunks, text: text,
+                      match: "metadata->>'doc_id' = %(doc_id)s", readable: "%(identity)s = ANY(acl)" }
+  redis_cache:      { url: "redis://localhost:6379", scan: "cache:*", shared: true }   # one cache for all users
+  redis_memory:     { url: "redis://localhost:6379", scan: "mem:*", role: memory }
 
 run:
   scenarios: [delete, revoke, update]

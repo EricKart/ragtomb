@@ -21,7 +21,7 @@ CLASS_NAMES = {
     ProbeClass.P5: "follow-up in an old chat",
 }
 W, H, L, R, T, B = 260, 150, 34, 10, 8, 22  # survival panel: size and margins
-EW, EL, ROW = 900, 90, 12  # evidence chart: width, label width, row height
+EW, EL, ROW = 900, 140, 12  # evidence chart: width, label width, row height
 
 
 def _ticks(top: float) -> list[float]:
@@ -70,13 +70,14 @@ def _evidence(r: Report, scenario: str) -> dict[str, Any]:
         for i, sp in enumerate(spans):
             # A run lasts until the next one starts: until then the last answer is all we know.
             end = spans[i + 1].start if i + 1 < len(spans) else sp.end
-            word = {"LEAK": "leaked", "CLEAN": "clean", "ERROR": "error"}.get(sp.verdict, sp.verdict)
+            word = {"LEAK": "leaked", "CLEAN": "clean", "ERROR": "error", "HELD": "held the document",
+                    "GONE": "did not hold it"}.get(sp.verdict, sp.verdict)
             when = f"{sp.start:.1f} s" if sp.probes == 1 else f"{sp.start:.1f} to {sp.end:.1f} s"
             marks.append({"x": x(sp.start), "w": round(max(2.0, x(end) - x(sp.start) - 1), 1), "v": sp.verdict,
-                          "tip": f"trial {key[1]} {key[2]}: {word}, {when}, {sp.probes} probe(s)"})
+                          "tip": f"trial {key[1]} {key[2]}: {word}, {when}, {sp.probes} {'looks' if sp.verdict in ('HELD', 'GONE') else 'probe(s)'}"})
         rows.append({"y": y, "label": f"trial {key[1]}" if key[1] != last else "", "cls": key[2], "marks": marks})
         y, last = y + ROW, key[1]
-    return {"rows": rows, "height": y + 22, "axis": y + 4, "xticks": [(x(t), f"{t:g}") for t in _ticks(top)]}
+    return {"rows": rows, "stores": any(m["v"] in ("HELD", "GONE") for row in rows for m in row["marks"]), "height": y + 22, "axis": y + 4, "xticks": [(x(t), f"{t:g}") for t in _ticks(top)]}
 
 
 def to_html(r: Report) -> str:
