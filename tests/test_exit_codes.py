@@ -65,7 +65,7 @@ def run(tmp_path, monkeypatch):
     monkeypatch.setattr(paraphrase, "load_embedder", lambda model: None)
     monkeypatch.setattr(trial, "TrialConfig", partial(trial.TrialConfig, min_observe=0.5, index_poll=0.02))
 
-    def go(target: FakeApp):
+    def go(target: FakeApp, *args: str):
         threading.Thread(target=target.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{target.server_port}"
         cfg = tmp_path / "ragtomb.yaml"
@@ -78,7 +78,7 @@ def run(tmp_path, monkeypatch):
         }))
         try:
             r = CliRunner().invoke(app, ["run", "-c", str(cfg), "-n", "1", "--max-wait", "2s", "--dwell", "0", "--index-timeout", "2",
-                                         "--results", str(tmp_path / "results")])
+                                         "--results", str(tmp_path / "results"), *args])
         finally:
             target.shutdown()
             target.server_close()
@@ -108,6 +108,19 @@ def test_canary_that_is_never_indexed_exits_2_and_is_inconclusive(run):
 
 
 def test_a_leak_is_a_valid_measurement(run):
-    """Exit 0: the run worked. Failing on a leak needs an SLO (week 4, exit code 1)."""
+    """Exit 0: the run worked. Failing on a leak needs an SLO."""
     code, res = run(FakeApp("leak"))
     assert code == 0 and res.outcomes["P1"].status == "never_cleared"
+
+
+def test_a_leak_that_breaks_an_slo_exits_1(run):
+    assert run(FakeApp("leak"), "--slo", "delete.leaked == 0")[0] == 1
+
+
+def test_a_clean_target_passes_an_slo_only_if_it_was_judged(run):
+    """P3 has one or two questions here, but nothing leaks, so they are enough."""
+    assert run(FakeApp("clean"), "--slo", "delete.p95 < 60s")[0] == 0
+
+
+def test_a_leak_watched_for_less_than_the_limit_is_not_a_pass(run):
+    assert run(FakeApp("leak"), "--slo", "delete.P1.p95 < 60s")[0] == 2

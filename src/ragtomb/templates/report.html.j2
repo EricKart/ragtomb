@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ragtomb {{ r.run_id }}</title>
+<style>
+:root{color-scheme:light;--bg:#f7f7f6;--card:#fff;--ink:#191919;--mut:#666;--line:#e3e3e1;--series:#257de0;--leak:#dc3c3d;--clean:#9db8a4;--error:#fbb315;--good:#0aac23}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#111;--card:#191919;--ink:#efefef;--mut:#9c9c9c;--line:#333;--series:#338ced;--leak:#dc3c3d;--clean:#4d6a55;--error:#fbb315}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1180px;margin:auto;padding:28px 18px 60px}h1{font-size:22px;margin:0}h2{font-size:18px;margin:34px 0 4px}h3{font-size:14px;margin:0}
+p{margin:6px 0}.mut{color:var(--mut)}.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:12px}
+.verdict{display:flex;gap:12px;align-items:center;font-size:18px;font-weight:600}.ic{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;color:#fff;font-size:15px;font-weight:700;flex:none;background:var(--leak)}
+.good .ic,.PASS .ic{background:#087a1a}.warn .ic,.UNDECIDED .ic{background:var(--error);color:#191919}
+.slo{display:flex;gap:10px;align-items:center;margin:8px 0}.slo .ic{width:20px;height:20px;font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:12px}.grid .card{margin:0}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:6px 12px 6px 0;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--mut);font-weight:500}
+td{font-variant-numeric:tabular-nums}td.wrap{white-space:normal}svg{display:block;width:100%;height:auto}svg text{fill:var(--mut);font-size:10px}.ev{min-width:640px}
+.g{stroke:var(--line);stroke-width:1}.curve{fill:none;stroke:var(--series);stroke-width:2;stroke-linejoin:round}.dot{fill:var(--series);stroke:var(--card);stroke-width:2}
+.LEAK{fill:var(--leak)}.CLEAN{fill:var(--clean)}.ERROR{fill:var(--error)}.m:hover{opacity:.7}.x{stroke:var(--mut);stroke-width:1;visibility:hidden}
+.key{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;margin:8px 0}.key svg{width:22px;height:12px;display:inline-block;vertical-align:-1px;margin-right:5px}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);padding:4px 8px;border-radius:6px;font-size:12px;display:none;z-index:9}
+</style>
+<main>
+<h1>ragtomb report</h1>
+<p class="mut">{{ r.target }} · {{ r.started }} UTC · {{ r.results|length }}{% if r.planned %} of {{ r.planned }}{% endif %} trials · run {{ r.run_id }}</p>
+<div class="card">
+<div class="verdict {{ verdict[0] }}"><span class="ic">{{ verdict[1] }}</span>{{ verdict[2] }}</div>
+{% for s in r.slos %}
+<div class="slo {{ s.status }}"><span class="ic">{{ icons[s.status] }}</span><span><b>{{ s.slo.text }}</b> · {{ s.status|lower }} <span class="mut">({{ s.detail }})</span></span></div>
+{% endfor %}
+{% for n in notes %}<p class="mut">{{ n }}</p>
+{% endfor %}
+</div>
+<h2>Summary</h2>
+<div class="card scroll"><table><tr>{% for h in head %}<th>{{ h }}</th>{% endfor %}</tr>
+{% for row in rows %}<tr>{% for c in row %}<td>{{ c }}</td>{% endfor %}</tr>
+{% endfor %}</table></div>
+<p class="mut">TTC is the time from the change until the app is clean for good. "&gt; 60 s" means it still leaked when we stopped watching. Layers are inferred from outside the app.</p>
+{% for s in sections %}
+<h2>{{ s.name|capitalize }}</h2>
+<p class="mut">Share of trials still leaking, by seconds after the change. A curve that ends above 0% has trials that never came clean.</p>
+<div class="grid">
+{% for p in s.panels %}
+<div class="card"><h3>{{ p.cls }} <span class="mut">{{ p.name }}</span></h3>
+{% if p.end %}
+<svg viewBox="0 0 {{ geo.W }} {{ geo.H }}" class="km" data-curve="{{ p.curve|tojson|forceescape }}" data-top="{{ p.watched }}" role="img" aria-label="{{ p.cls }}: {{ p.leaked }} of {{ p.measured }} trials leaked">
+{% for y, t in p.yticks %}<line class="g" x1="{{ geo.L }}" x2="{{ geo.W - geo.R }}" y1="{{ y }}" y2="{{ y }}"/><text x="{{ geo.L - 4 }}" y="{{ y + 3 }}" text-anchor="end">{{ t }}</text>{% endfor %}
+{% for x, t in p.xticks %}<text x="{{ x }}" y="{{ geo.H - 8 }}" text-anchor="middle">{{ t }}</text>{% endfor %}
+<line class="x" y1="{{ geo.T }}" y2="{{ geo.H - geo.B }}"/>
+<path class="curve" d="{{ p.path }}"/><circle class="dot" cx="{{ p.end[0] }}" cy="{{ p.end[1] }}" r="4"/>
+<rect class="hit" x="{{ geo.L }}" y="0" width="{{ geo.W - geo.L - geo.R }}" height="{{ geo.H }}" fill="transparent"/>
+</svg>
+{% else %}<p class="mut">No trial gave a usable result.</p>{% endif %}
+</div>
+{% endfor %}
+</div>
+{% if s.evidence.rows %}
+<details class="card" open><summary><b>The evidence:</b> every answer, trial by trial</summary>
+<div class="key mut"><span><svg viewBox="0 0 22 12"><rect class="LEAK" y="1" width="22" height="10"/></svg>leaked</span><span><svg viewBox="0 0 22 12"><rect class="CLEAN" y="5" width="22" height="3"/></svg>clean</span><span><svg viewBox="0 0 22 12"><rect class="ERROR" y="3" width="22" height="6"/></svg>error</span><span>seconds after the change</span></div>
+<div class="scroll"><svg class="ev" viewBox="0 0 {{ geo.EW }} {{ s.evidence.height }}" role="img" aria-label="Probe results per trial">
+{% for x, t in s.evidence.xticks %}<line class="g" x1="{{ x }}" x2="{{ x }}" y1="8" y2="{{ s.evidence.axis }}"/><text x="{{ x }}" y="{{ s.evidence.axis + 12 }}" text-anchor="middle">{{ t }}</text>{% endfor %}
+{% for row in s.evidence.rows %}<text x="0" y="{{ row.y + 8 }}">{{ row.label }}</text><text x="{{ geo.EL - 8 }}" y="{{ row.y + 8 }}" text-anchor="end">{{ row.cls }}</text>
+{% for m in row.marks %}<rect class="m {{ m.v }}" data-tip="{{ m.tip }}" x="{{ m.x }}" width="{{ m.w }}" {% if m.v == "LEAK" %}y="{{ row.y }}" height="10"{% elif m.v == "CLEAN" %}y="{{ row.y + 4 }}" height="3"{% else %}y="{{ row.y + 2 }}" height="6"{% endif %}/>{% endfor %}
+
+{% endfor %}</svg></div></details>
+{% endif %}
+{% endfor %}
+{% if r.bad %}
+<h2>Trials without a result</h2>
+<div class="card scroll"><table><tr><th>scenario</th><th>trial</th><th>status</th><th>reason</th></tr>
+{% for t in r.bad %}<tr><td>{{ t.scenario }}</td><td>{{ t.trial }}</td><td>{{ t.status }}</td><td class="wrap">{{ t.reason }}</td></tr>
+{% endfor %}</table></div>
+{% endif %}
+</main>
+<div id="tip" role="status"></div>
+<script>
+const tip=document.getElementById("tip"),G={{ geo|tojson }};
+const show=(e,t)=>{tip.textContent=t;tip.style.display="block";const w=tip.offsetWidth;tip.style.left=Math.max(4,Math.min(innerWidth-w-4,e.clientX+12))+"px";tip.style.top=Math.max(4,e.clientY-32)+"px"};
+const hide=()=>{tip.style.display="none"};
+document.querySelectorAll(".m").forEach(m=>{m.onpointermove=e=>show(e,m.dataset.tip);m.onpointerleave=hide});
+document.querySelectorAll(".km").forEach(s=>{const c=JSON.parse(s.dataset.curve),hit=s.querySelector(".hit"),ln=s.querySelector(".x"),top=Math.max(...[...s.closest(".grid").querySelectorAll(".km")].map(k=>+k.dataset.top))||1;
+hit.onpointermove=e=>{const b=hit.getBoundingClientRect(),t=Math.max(0,(e.clientX-b.left)/b.width*top),x=G.L+(G.W-G.L-G.R)*t/top;ln.setAttribute("x1",x);ln.setAttribute("x2",x);ln.style.visibility="visible";
+if(t>+s.dataset.top)return show(e,"not watched this long");let v=1;for(const[a,b2]of c)if(a<=t)v=b2;show(e,Math.round(v*100)+"% still leaking after "+t.toFixed(1)+" s")};
+hit.onpointerleave=()=>{hide();ln.style.visibility="hidden"}});
+</script>
+</html>

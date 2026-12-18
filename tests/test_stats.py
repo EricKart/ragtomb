@@ -180,15 +180,16 @@ def test_rebuilt_from_the_event_log(tmp_path):
     assert summarise(load_results(tmp_path / "r" / "events.jsonl")) == summarise(rs)
 
 
-def test_summary_lines_are_never_cut_off(monkeypatch):
+def test_summary_lines_are_never_cut_off():
     import io
 
     from rich.console import Console
 
-    from ragtomb import cli
+    from ragtomb.report import Report
+    from ragtomb.report.terminal import render
 
+    rs = [trial(never(60, layer="exact_or_semantic_cache")), trial(cleared(5))]
     buf = io.StringIO()
-    monkeypatch.setattr(cli, "console", Console(file=buf, width=40))
-    cli._print_summary(summarise([trial(never(60, layer="exact_or_semantic_cache")), trial(cleared(5))]))
+    render(Report("r", "", "t", None, None, rs, summarise(rs), []), Console(file=buf, width=40))
     out = buf.getvalue()
     assert "exact_or_semantic_cache 1, retrieval 1" in out and "> 60 s" in out and "slowest" in out

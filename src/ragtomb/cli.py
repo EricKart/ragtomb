@@ -7,16 +7,12 @@ from __future__ import annotations
 
 from importlib.resources import files
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import typer
 from rich.console import Console
 
 from . import __version__
 from . import config as cfg
-
-if TYPE_CHECKING:
-    from .stats import ClassStats
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help=__doc__)
 console = Console(stderr=True)
@@ -27,29 +23,6 @@ EXIT_OK, EXIT_SLO_FAIL, EXIT_BROKEN = 0, 1, 2
 def _not_yet(week: int) -> None:
     console.print(f"[yellow]not implemented yet (build plan week {week})[/yellow]")
     raise typer.Exit(EXIT_BROKEN)
-
-
-def _print_summary(rows: list[ClassStats]) -> None:
-    """One line per scenario and probe class (format: docs/DESIGN.md)."""
-    from .stats import fmt_percentile
-
-    lines = [("scenario", "class", "leaked", "TTC p50", "TTC p95", "never", "flaps", "no result", "layer (inferred)")]
-    for s in rows:
-        layers = ", ".join(f"{name} {n}" if len(s.layers) > 1 else name for name, n in s.layers.most_common())
-        lines.append((
-            s.scenario, s.probe_class, f"{s.leaked}/{s.measured}",
-            fmt_percentile(s, 0.5) if s.leaked else "-", fmt_percentile(s, 0.95) if s.leaked else "-",
-            str(s.never_cleared), str(s.flaps), str(s.errors + s.inconclusive),
-            layers or ("clean" if s.measured else "-"),
-        ))
-    widths = [max(map(len, col)) for col in zip(*lines, strict=True)]
-    for ln in lines:  # not a rich Table: it cuts cells off in a narrow terminal or a CI log
-        text = "  ".join(c.ljust(w) for c, w in zip(ln, widths, strict=True)).rstrip()
-        console.print(text, markup=False, highlight=False, soft_wrap=True)
-    if cut := sum(s.cut_short for s in rows):
-        console.print(f"{cut} result(s) ran out of questions while still leaking: counted as 'longer than' that moment.")
-    if any(s.p95_is_slowest and s.leaked for s in rows):
-        console.print("With fewer than 20 measured trials, p95 is the slowest trial.")
 
 
 @app.callback()
@@ -122,22 +95,29 @@ def run(
     dwell: float = typer.Option(30.0, help="Random wait before t0 is uniform in [0, DWELL] seconds."),
     k: int = typer.Option(3, help="Consecutive CLEAN probes that make a stable run."),
     index_timeout: float = typer.Option(120.0, help="Seconds to wait for a new canary to be indexed."),
+    slo: str | None = typer.Option(None, help="Override run.slo, e.g. 'delete.p95 < 60s'. Pass '' for none."),
     results: Path = typer.Option(Path("results"), help="Where results/<run-id>/ goes."),
 ) -> None:
-    """Run the configured scenarios and write results/<run-id>/events.jsonl."""
+    """Run the configured scenarios and write results/<run-id>/events.jsonl.
+
+    Exits 1 if an SLO is broken, 2 if something could not be measured, 0 otherwise."""
     import anyio
 
     from .canary import CanaryFactory
     from .events import EventLog
     from .paraphrase import build_probe_sets, load_embedder
     from .probes import ProbeClient, http_client
+    from .report import load_report
+    from .report.terminal import render
     from .schedule import Pacer
-    from .stats import summarise
-    from .trial import ClassOutcome, Trial, TrialConfig, TrialResult
+    from .slo import longest_limit, parse_slos
+    from .trial import ClassOutcome, Trial, TrialConfig
 
     try:
         c = cfg.load(config)
         wait = cfg.parse_duration(max_wait) if max_wait else c.run.max_wait
+        rules = c.run.slo if slo is None else slo
+        limit = longest_limit(parse_slos(rules))
     except Exception as e:
         console.print(f"[red]config invalid:[/red] {e}")
         raise typer.Exit(EXIT_BROKEN) from e
@@ -158,12 +138,15 @@ def run(
     if embed is None:
         console.print("[yellow]no embedder (install ragtomb\\[embed]): the cross-trial similarity guard is off "
                       "and P3 falls back to 1-2 pre-measured questions per canary[/yellow]")
+    if limit and wait < limit + 15:  # K CLEANs, 5 s apart, must fit in after the limit
+        console.print(f"[yellow]an SLO mentions {limit:g}s but max_wait is {wait:g}s: a system that is still leaking "
+                      "by then can't be judged. Raise --max-wait[/yellow]")
     factory = CanaryFactory(embed)
     tc = TrialConfig(k=k, max_wait=wait, pre_t0_dwell=dwell, index_timeout=index_timeout)
     classes = [str(x) for x in tc.classes]
     log = EventLog.for_run(results)
     console.print(f"run [bold]{log.run_id}[/bold] · {c.ask.url} · {n} trials · max_wait {wait:g}s · events {log.path}")
-    log.write("run_start", config=cfg.redacted(config), trials=n, scenarios=scenarios, tc=tc.__dict__,
+    log.write("run_start", config=cfg.redacted(config), trials=n, scenarios=scenarios, tc=tc.__dict__, slo=rules,
               embedder=c.run.embedder if embed else None)
 
     def fmt(o: ClassOutcome | None) -> str:
@@ -178,8 +161,7 @@ def run(
         # \[ so Rich prints the brackets instead of reading "[exact_cache]" as a style tag
         return txt + (f" \\[{o.layer}]" if o.layer and o.layer not in ("clean", "unknown") else "")
 
-    async def go() -> list[TrialResult]:
-        out: list[TrialResult] = []
+    async def go() -> None:
         async with http_client() as http:
             pc = ProbeClient(c, http)
             for scenario in scenarios:
@@ -187,7 +169,6 @@ def run(
                     canary = factory.new()
                     sets = build_probe_sets(canary, embed)
                     r = await Trial(c, http, pc, log, canary, i, scenario, tc, Pacer(), sets=sets).run()
-                    out.append(r)
                     extra = ""
                     if r.control_b:
                         extra += f" bob-control {r.control_b}"
@@ -199,31 +180,57 @@ def run(
                         + "  ".join(f"{k} {fmt(r.outcomes.get(k)):<28}" for k in classes if k in r.outcomes)
                         + f" dwell {r.dwell_s or 0:.1f}s{extra} {r.reason}"
                     )
-        return out
 
     try:
-        res = anyio.run(go)
+        anyio.run(go)
     finally:
         log.close()
 
-    if not any("P5" in r.pools for r in res):
-        console.print("P5 (conversation memory) was not tested: it needs {{session_id}} in `ask` and the embedder")
-    if any(r.caches_misses for r in res):
-        console.print("This app caches \"I don't know\" answers, so P3 used a new question for each check.")
-    _print_summary(summarise(res))
-    bad = [r for r in res if r.status != "ok"]
-    if bad:
-        console.print(f"[red]{len(bad)} trial(s) inconclusive or errored[/red]")
-        raise typer.Exit(EXIT_BROKEN)
+    r = load_report(log.path)
+    console.print()
+    render(r, console)
+    console.print(f"HTML report: ragtomb report {r.run_id} --html --results {results}", highlight=False, soft_wrap=True)
+    raise typer.Exit(r.exit_code)
 
 
 @app.command()
 def report(
-    run_id: str,
-    html: bool = typer.Option(False, "--html"),
+    run_id: str = typer.Argument("latest", help="Run to report on: its folder name under --results, or 'latest'."),
+    html: bool = typer.Option(False, "--html", help="Write report.html."),
+    json_: bool = typer.Option(False, "--json", help="Write report.json."),
+    junit: bool = typer.Option(False, "--junit", help="Write junit.xml for CI."),
+    slo: str | None = typer.Option(None, help="Judge the run by these SLOs instead of the ones it was started with."),
+    results: Path = typer.Option(Path("results"), help="Where the runs are."),
 ) -> None:
-    """Rebuild reports (terminal, HTML, JSON, JUnit) from a run's event log."""
-    _not_yet(4)
+    """Rebuild a run's reports from its event log, without probing again. Exits 0 if the log can be read."""
+    import json
+
+    from .report import load_report, to_dict
+    from .report.html import to_html
+    from .report.junit import to_junit
+    from .report.terminal import render
+
+    if run_id == "latest":  # run ids start with the time, so the last one by name is the newest
+        runs = sorted(p.parent.name for p in results.glob("*/events.jsonl"))
+        if not runs:
+            console.print(f"[red]no runs in {results}/[/red]")
+            raise typer.Exit(EXIT_BROKEN)
+        run_id = runs[-1]
+    folder = results / run_id
+    try:
+        r = load_report(folder / "events.jsonl", slo)
+    except (OSError, ValueError) as e:
+        console.print(f"[red]can't build the report:[/red] {e}")
+        raise typer.Exit(EXIT_BROKEN) from e
+    planned = f" of {r.planned}" if r.planned else ""
+    console.print(f"ragtomb · run {r.run_id} · {r.target} · {len(r.results)}{planned} trials", highlight=False)
+    render(r, console)
+    files = ((html, "report.html", lambda: to_html(r)), (junit, "junit.xml", lambda: to_junit(r)),
+             (json_, "report.json", lambda: json.dumps(to_dict(r), indent=2, ensure_ascii=False) + "\n"))
+    for wanted, name, build in files:
+        if wanted:
+            (folder / name).write_text(build(), encoding="utf-8")
+            console.print(f"wrote {folder / name}", highlight=False, soft_wrap=True)
 
 
 @app.command()
