@@ -87,3 +87,8 @@ def test_a_leak_before_the_first_leaking_p3_is_still_retrieval():
 def test_a_failed_first_p3_is_no_evidence():
     a = attribute({"P2": [TObs(0.25, "LEAK")], "P3": [TObs(0.1, "ERROR"), TObs(1.5, "CLEAN")]})
     assert a["P2"] == UNKNOWN
+
+
+def test_without_any_p3_verdict_the_layer_is_unknown():
+    for p3 in ([], [TObs(0.1, "ERROR"), TObs(1.0, "ERROR")]):
+        assert attribute({"P1": tl("LLL"), "P3": p3})["P1"] == UNKNOWN
