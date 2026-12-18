@@ -15,6 +15,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from itertools import chain, cycle, repeat
 
 import anyio
 import httpx
@@ -22,6 +23,7 @@ import httpx
 from .canary import Canary, make_canary
 from .config import Config
 from .hooks import run_hook
+from .paraphrase import static_questions
 from .probes import ProbeClass, ProbeClient
 
 
@@ -78,8 +80,10 @@ async def run_checks(
         else:
             ident = next(iter(cfg.identities))
             start = time.monotonic()
-            while True:
-                p = await pc.ask(ident, c.exact_question, ProbeClass.CONTROL)
+            # Every other poll uses new words: an app may cache "I don't know" for a question asked too early.
+            others = cycle(static_questions(c))
+            for q in chain.from_iterable(zip(repeat(c.exact_question), others)):  # never ends
+                p = await pc.ask(ident, q, ProbeClass.CONTROL)
                 waited = time.monotonic() - start
                 if p.ok and r.doc_id in p.sources:
                     add("canary retrievable", True, f"doc_id in sources after {waited:.1f} s (as {ident})")

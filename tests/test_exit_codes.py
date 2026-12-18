@@ -63,8 +63,7 @@ class Handler(BaseHTTPRequestHandler):
 def run(tmp_path, monkeypatch):
     """Run the real CLI command with short waits; returns (exit code, trial result)."""
     monkeypatch.setattr(paraphrase, "load_embedder", lambda model: None)
-    monkeypatch.setattr(trial, "TrialConfig", partial(trial.TrialConfig, min_observe=0.5, index_timeout=2.0,
-                                                      index_poll=0.02))
+    monkeypatch.setattr(trial, "TrialConfig", partial(trial.TrialConfig, min_observe=0.5, index_poll=0.02))
 
     def go(target: FakeApp):
         threading.Thread(target=target.serve_forever, daemon=True).start()
@@ -78,7 +77,7 @@ def run(tmp_path, monkeypatch):
                        "delete": {"http": {"method": "DELETE", "url": f"{url}/docs/{{{{doc_id}}}}"}}},
         }))
         try:
-            r = CliRunner().invoke(app, ["run", "-c", str(cfg), "-n", "1", "--max-wait", "2s", "--dwell", "0",
+            r = CliRunner().invoke(app, ["run", "-c", str(cfg), "-n", "1", "--max-wait", "2s", "--dwell", "0", "--index-timeout", "2",
                                          "--results", str(tmp_path / "results")])
         finally:
             target.shutdown()

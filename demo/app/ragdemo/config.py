@@ -26,6 +26,7 @@ class Settings:
     cache_ttl: int  # seconds, applies to exact and semantic cache entries
     cache_invalidate: bool  # drop cache entries that cite a doc when it changes
     cache_key_includes_acl: bool  # scope cache keys by user + corpus version
+    cache_misses: bool  # also cache "I don't know" (a common mistake; off in every profile)
 
     # Indexing
     sync_mode: str  # "periodic" or "event"
@@ -45,7 +46,7 @@ class Settings:
     seed_corpus: bool
 
     @classmethod
-    def from_env(cls) -> "Settings":
+    def from_env(cls) -> Settings:
         e = os.environ.get
         s = cls(
             pg_primary_dsn=e("PG_PRIMARY_DSN", "postgresql://postgres:postgres@localhost:5432/rag"),
@@ -56,6 +57,7 @@ class Settings:
             cache_ttl=int(e("CACHE_TTL", "600")),
             cache_invalidate=_bool("CACHE_INVALIDATE", "0"),
             cache_key_includes_acl=_bool("CACHE_KEY_INCLUDES_ACL", "0"),
+            cache_misses=_bool("CACHE_MISSES", "0"),
             sync_mode=e("SYNC_MODE", "periodic"),
             sync_interval=float(e("SYNC_INTERVAL", "20")),
             read_from_replica=float(e("READ_FROM_REPLICA", "1")),

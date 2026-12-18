@@ -100,13 +100,14 @@ TC = TrialConfig(k=3, max_wait=4.0, min_observe=1.5, index_timeout=0.5, index_po
                  tiers=((float("inf"), 0.05),), jitter=0.1, max_backoff=0.2, control_b_every=0.1)
 
 
-def trial_for(tmp_path, target_cls=LayeredTarget, scenario="delete", tc=TC, n_p3=12, cfg=CFG, n_p5=0, **target_kw):
+def trial_for(tmp_path, target_cls=LayeredTarget, scenario="delete", tc=TC, n_p3=12, cfg=CFG, n_p5=0, n_wait=0, **target_kw):
     """(async function that runs one trial, its target)."""
     c = cn.make_canary(random.Random(11))
     sets = build_probe_sets(c, None)
     # Give P3 a pool of distinct "novel" questions (the static fallback has only 1-2).
     sets.p3 = [f"{q} (variant {i})" for i in range(n_p3) for q in c.novel_questions][:n_p3]
     sets.p5 = [f"Follow-up {i} on {c.ref}?" for i in range(n_p5)]
+    sets.wait = [f"Waiting {i} for {c.ref}?" for i in range(n_wait)]
     target = target_cls({c.exact_question, *sets.p2}, **target_kw)
 
     async def go():
