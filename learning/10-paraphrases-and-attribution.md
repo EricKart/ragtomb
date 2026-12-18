@@ -129,6 +129,9 @@ scenario and class from `stats.py` (note [11](11-statistics.md)).
 Since 19 Dec there is a fourth pool, the wait questions, and P3 is larger: see
 [note 09](09-timing-engine.md), "Two gaps closed".
 
+**Since 19 Dec, `retrieval` needs a P3 that leaked.** If every leak came before P3 had said anything, and P3 never leaks
+later, the layer is `unknown`. See finding 15 in [note 14](14-looking-inside-the-stores.md).
+
 ## Live check (6–8 Dec): all three demo profiles
 
 | Profile | What it has | P1 | P2 | P3 |

@@ -21,6 +21,8 @@ These notes explain what we are building, why each piece exists, and the concept
 | 11 | [11-statistics.md](11-statistics.md) | Censoring, Kaplan–Meier, p50 and p95, and the side door through which slow trials nearly vanished |
 | 12 | [12-correctness-tests.md](12-correctness-tests.md) | How we know ragtomb is right: the demo's answer key, what was measured, and what it doesn't prove |
 | 13 | [13-reports-and-slos.md](13-reports-and-slos.md) | Pass/fail limits, why there are three answers and not two, exit codes, and the HTML and JUnit reports |
+| 14 | [14-looking-inside-the-stores.md](14-looking-inside-the-stores.md) | Checking a guess against Postgres and Redis, the two rules against false proof, and finding 15 |
+| 15 | [15-one-command-and-ci.md](15-one-command-and-ci.md) | How the demo fits in a minute, a safe GitHub Action, and CI that tests the tester |
 | — | [JOURNAL.md](JOURNAL.md) | Dated log of everything we did and decided, and why. Start here to catch up |
 
 ## How to use these notes
@@ -36,5 +38,5 @@ These notes explain what we are building, why each piece exists, and the concept
 | 1: design doc, skeleton, leaky demo stack | **Done** 30 Nov: `week1_check.sh` passes 3/3 (after 3 fixes) | [01-week1-walkthrough.md](01-week1-walkthrough.md) |
 | 2: canary, leak detector, trial state machine, timing | **Done** 6 Dec: 20 trials, P1 p95 18.3 s (< 21 s) | [09-timing-engine.md](09-timing-engine.md) |
 | 3: paraphrases, P4/P5, attribution, statistics, S2, S3 | **Done** 19 Dec: 97.8% of leaks match the answer key, no false alarms | [10](10-paraphrases-and-attribution.md), [11](11-statistics.md), [12](12-correctness-tests.md) |
-| 4: white-box adapters, reports, SLO exit codes, `ragtomb demo` | In progress: reports and SLO exit codes done | [13](13-reports-and-slos.md) |
+| 4: white-box adapters, reports, SLO exit codes, `ragtomb demo`, GitHub Action | **Done** 19 Dec: CI fails the leaky app and passes the fixed one | [13](13-reports-and-slos.md), [14](14-looking-inside-the-stores.md), [15](15-one-command-and-ci.md) |
 | 5: launch targets, findings post, PyPI | Not started | — |

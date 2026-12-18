@@ -160,6 +160,17 @@ A new search found more related work than the original 17 repos. Details in [07]
 - **Decision:** a broken SLO (1) beats an inconclusive trial (2), because the leak was still measured.
 - Tests: 223 → 266, plus 7 opt-in tests against the demo.
 
+## 19 Dec (later) · Week 4 is done
+
+- **`ragtomb demo`** ([15](15-one-command-and-ci.md)): ten trials on the leaky app with one command. 39 to 58 s on one Mac, up to 110 s when started again right after a run. Not timed on Linux or on a slower laptop.
+- **Looking inside the stores** ([14](14-looking-inside-the-stores.md)): Postgres and Redis are read during a trial, to confirm or contradict the inferred layer. In 30 demo trials: 109 labels confirmed, 7 can't be judged, 1 contradicted.
+- **Finding 15:** the contradicted label was wrong. With no evidence about retrieval yet, the code had fallen back to `retrieval`. It now says `unknown`. Of 1,484 recorded labels, 4 changed.
+- **GitHub Action and CI:** the first run on GitHub gave exit code 1 on the leaky app and 0 on the fixed one, with one trial per scenario. Tests pass there on Python 3.12 and 3.14. This was the week 4 target.
+- **Fixed on the way:** with ten trials at once, an answer from another trial's document was read as a slow replica, and some trials gave up.
+- **Found in review:** a password typed straight into a store address would have been written to the event log. It is now hidden.
+- *Left for week 5:* a Qdrant adapter, together with the LlamaIndex + Qdrant setup.
+- Tests: 266 → 299.
+
 ---
 
 ## Where we are vs the whole project
@@ -179,7 +190,9 @@ A new search found more related work than the original 17 repos. Details in [07]
 | Correctness tests vs `X-Served-By` | ✅ done, 97.8% |
 | Apps that cache "I don't know" | ✅ done |
 | HTML, JSON and JUnit reports, SLO exit codes | ✅ done |
-| White-box adapters, GitHub Action, `ragtomb demo` | ⬜ week 4 |
+| `ragtomb demo` | ✅ done, about a minute |
+| White-box adapters (Postgres, Redis) | ✅ done; Qdrant in week 5 |
+| GitHub Action, and CI on the demo app | ✅ done |
 | Run 4 real stacks, findings post, README, PyPI | ⬜ week 5 |
 
-Weeks 1–3 are done. Left: the rest of week 4 (`ragtomb demo`, white-box adapters, GitHub Action) and week 5 (four real stacks, the findings post, PyPI).
+Weeks 1–4 are done. Left: week 5 (four real stacks, the findings post, PyPI).
