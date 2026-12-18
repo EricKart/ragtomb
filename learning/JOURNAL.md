@@ -149,6 +149,17 @@ A new search found more related work than the original 17 repos. Details in [07]
 - **New known gap:** an app that caches "I don't know" would make every trial inconclusive. Check GPTCache before week 5.
 - Tests: 194 → 223, plus 5 opt-in tests against the demo.
 
+## 19 Dec · Two gaps closed, and week 4 starts
+
+- **Slow indexes:** a bigger P3 pool, and its last questions are spread over the rest of the trial. P3 cleared at 85.3 s and 85.7 s, with 8 of 8 labels right (2 trials). It still had questions left, so the stretching itself is only tested in simulation.
+- **Finding 14, cached misses:** asking "is it there yet?" too early could make the app remember "I don't know". Waiting now uses separate questions. 3 of 3 trials completed, the behaviour was detected each time, and 12 of 12 labels were right.
+- Regression check on the leaky app: 6 of 6 trials completed, 24 of 24 labels right, 97.3% of leaks match the header (708 of 728).
+- *Considered and dropped:* only stretching the gaps, with the old pool. It would have made the common 20 s sync coarser, so the pool grew first.
+- **Reports and SLOs** ([13](13-reports-and-slos.md)): `ragtomb report` builds HTML, JSON and JUnit from the log, and `--slo` sets exit code 1. Live, with one trial per scenario: the leaky app exits 1, the fixed app exits 0.
+- **Decision:** an SLO has three answers. "Still leaking when we stopped at 45 s" doesn't decide `p95 < 60s`, so it exits 2, not 0.
+- **Decision:** a broken SLO (1) beats an inconclusive trial (2), because the leak was still measured.
+- Tests: 223 → 266, plus 7 opt-in tests against the demo.
+
 ---
 
 ## Where we are vs the whole project
@@ -163,11 +174,12 @@ A new search found more related work than the original 17 repos. Details in [07]
 | P2/P3 pools, attribution, S2 revoke, S3 update | ✅ done, live-checked on 3 profiles |
 | SETTLE and flapping-safe attribution (slow replicas) | ✅ done, 19 live trials |
 | P4, P5 memory probes | ✅ done, 26 live trials |
-| P3 for slow indexes (a minute or more) | ⬜ before week 5 |
+| P3 for slow indexes (a minute or more) | ✅ done |
 | `stats.py` (survival curve, p50/p95) | ✅ done |
 | Correctness tests vs `X-Served-By` | ✅ done, 97.8% |
-| Apps that cache "I don't know" | ⬜ before week 5 |
-| White-box adapters, HTML/JUnit report, SLO exit codes, GitHub Action, `ragtomb demo` | ⬜ week 4 |
+| Apps that cache "I don't know" | ✅ done |
+| HTML, JSON and JUnit reports, SLO exit codes | ✅ done |
+| White-box adapters, GitHub Action, `ragtomb demo` | ⬜ week 4 |
 | Run 4 real stacks, findings post, README, PyPI | ⬜ week 5 |
 
-Weeks 1–3 are done. Left: week 4 (reports, SLO exit codes, white-box adapters, `ragtomb demo`, GitHub Action), the two gaps marked "before week 5", and week 5 (four real stacks, the findings post, PyPI).
+Weeks 1–3 are done. Left: the rest of week 4 (`ragtomb demo`, white-box adapters, GitHub Action) and week 5 (four real stacks, the findings post, PyPI).

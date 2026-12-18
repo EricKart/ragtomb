@@ -84,7 +84,7 @@ likely cause of the trial in note 09 that reported 28 s for a leak that ended at
 | leaks for ever | 0 | ok, `never_cleared` |
 
 The last row surprises people. Exit 0 means "the measurement worked". Failing a build *because of* a leak needs a
-target such as `delete.p95 < 60s`, and that arrives with exit code 1 in week 4.
+target such as `delete.p95 < 60s`, which gives exit code 1 ([13](13-reports-and-slos.md)).
 
 ## A gap these tests found
 
@@ -98,7 +98,8 @@ it before, which is why a *second consumer* of a data format is such a good test
   question) shows what a demo can hide. Week 5 tests real stacks.
 - **A label can be right for the wrong reason.** `exact_or_semantic_cache` matches either cache, so it is an easy
   mark. The harder ones are `semantic_cache`, `retrieval` and `memory`.
-- **Slow indexes.** Nothing here lags for more than 20 s. If an index lags for about a minute, P3 runs out of questions.
+- **Slow indexes are barely tested.** A 90 s sync and cached misses were each run only a few times (19 December):
+  P3 cleared at 85.3 s and 85.7 s, with 8 of 8 labels right (2 trials). It still had questions left, so the stretching itself is only tested in simulation. 3 of 3 trials completed, the behaviour was detected each time, and 12 of 12 labels were right.
 
 ## Run it yourself
 

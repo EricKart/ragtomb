@@ -461,7 +461,7 @@ a censored trial leaves n without changing S</code></pre>
 <g fill="var(--esoft)" stroke="var(--err)"><rect x="228" y="294" width="190" height="36" rx="7"/><rect x="22" y="342" width="396" height="36" rx="7"/></g>
 <text x="34" y="74">cli.py, config.py: read ragtomb.yaml</text><text x="34" y="126">canary.py</text><text class="m" x="34" y="145">fresh fake document</text><text x="240" y="126">paraphrase.py</text><text class="m" x="240" y="145">P2 and P3 pools</text>
 <text x="34" y="190">trial.py, schedule.py</text><text class="m" x="34" y="208">states, timing, retirement, TTC</text><text x="240" y="253">hooks.py, probes.py</text><text class="m" x="240" y="271">talk to the target</text><text x="34" y="253">detect.py, attribution.py</text><text class="m" x="34" y="271">verdict, then layer</text>
-<text x="34" y="317">events.py → events.jsonl</text><text x="240" y="317">stats.py</text><text x="34" y="365">report/, adapters/, SLO exit codes (week 4)</text>
+<text x="34" y="317">events.py → events.jsonl</text><text x="240" y="317">stats.py</text><text x="34" y="365">report/ and slo.py; adapters/ (to build)</text>
 <g fill="var(--code)" stroke="var(--line)"><rect x="602" y="48" width="236" height="44" rx="7"/><rect x="602" y="112" width="236" height="44" rx="7"/><rect x="602" y="182" width="236" height="32" rx="7"/><rect x="602" y="222" width="236" height="32" rx="7"/><rect x="602" y="262" width="236" height="32" rx="7"/><rect x="602" y="302" width="236" height="32" rx="7"/></g>
 <text x="614" y="75">document API</text><text x="614" y="139">/ask</text><text x="614" y="203">exact cache</text><text x="614" y="243">semantic cache</text><text x="614" y="283">memory</text><text x="614" y="323">index and replica</text>
 <g stroke="var(--muted)" stroke-width="1.6" fill="none" marker-end="url(#ah)"><path d="M418 241C500 235 500 78 600 70"/><path d="M418 254C520 250 515 132 600 130"/><path d="M600 146C560 160 560 268 420 270"/></g>
@@ -469,19 +469,21 @@ a censored trial leaves n without changing S</code></pre>
 <p><b>The boundary to remember:</b> every number comes from public HTTP answers. White-box adapters may later <em>confirm</em> a layer, but never decide whether something leaked.</p>
 <h3>Every module</h3>
 <div class="tw"><table><tr><th>File</th><th class="n">Lines</th><th>Job and the detail worth knowing</th></tr>
-<tr><td><code>cli.py</code></td><td class="n">233</td><td><code>init</code>, <code>check</code>, <code>run</code>. <code>report</code> and <code>demo</code> exit with code 2 until week 4</td></tr>
-<tr><td><code>config.py</code></td><td class="n">149</td><td>Strict Pydantic models: a misspelled key is an error, not silently ignored. Secrets come from <code>${ENV}</code> and are redacted in logs</td></tr>
+<tr><td><code>cli.py</code></td><td class="n">243</td><td><code>init</code>, <code>check</code>, <code>run</code>. <code>report</code> rebuilds reports from a log. <code>demo</code> exits with code 2 until it is built</td></tr>
+<tr><td><code>config.py</code></td><td class="n">157</td><td>Strict Pydantic models: a misspelled key is an error, not silently ignored. Secrets come from <code>${ENV}</code> and are redacted in logs</td></tr>
 <tr><td><code>canary.py</code></td><td class="n">254</td><td><code>make_canary()</code> and <code>CanaryFactory</code>, which rejects look-alikes</td></tr>
-<tr><td><code>paraphrase.py</code></td><td class="n">190</td><td><code>build_probe_sets()</code>: templates, then filter by measured similarity</td></tr>
+<tr><td><code>paraphrase.py</code></td><td class="n">222</td><td><code>build_probe_sets()</code>: templates, then filter by measured similarity</td></tr>
 <tr><td><code>hooks.py</code></td><td class="n">231</td><td>Fills templates, then runs an HTTP call or shell command. Target failures come back as data, not exceptions</td></tr>
 <tr><td><code>probes.py</code></td><td class="n">140</td><td><code>ProbeClient.ask()</code>: one question, always returns a result</td></tr>
 <tr><td><code>detect.py</code></td><td class="n">205</td><td>Answer → verdict and the rules that fired</td></tr>
 <tr><td><code>schedule.py</code></td><td class="n">101</td><td><code>offsets()</code>, <code>Pacer</code>, <code>sleep_until()</code></td></tr>
-<tr><td><code>trial.py</code></td><td class="n">536</td><td>The state machine, retirement, <code>time_to_clean()</code></td></tr>
+<tr><td><code>trial.py</code></td><td class="n">590</td><td>The state machine, retirement, <code>time_to_clean()</code></td></tr>
 <tr><td><code>attribution.py</code></td><td class="n">122</td><td>Timelines → layer labels</td></tr>
 <tr><td><code>events.py</code></td><td class="n">104</td><td>Append-only log</td></tr>
-<tr><td><code>preflight.py</code></td><td class="n">100</td><td>The steps behind <code>ragtomb check</code></td></tr>
-<tr><td><code>stats.py</code></td><td class="n">173</td><td>Survival curve, p50 and p95, counts. Rebuilds everything from the event log</td></tr></table></div>
+<tr><td><code>preflight.py</code></td><td class="n">104</td><td>The steps behind <code>ragtomb check</code></td></tr>
+<tr><td><code>stats.py</code></td><td class="n">173</td><td>Survival curve, p50 and p95, counts. Rebuilds everything from the event log</td></tr>
+<tr><td><code>slo.py</code></td><td class="n">118</td><td>Reads limits such as <code>delete.p95 &lt; 60s</code>: pass, fail or undecided</td></tr>
+<tr><td><code>report/</code></td><td class="n">299</td><td>Terminal, HTML, JSON and JUnit reports, and the exit code</td></tr></table></div>
 <p><b>Reading order:</b> <code>detect.py</code> (pure and small), <code>time_to_clean()</code>, <code>attribution.py</code>, <code>schedule.py</code>, then the rest of <code>trial.py</code>.</p>
 <h3>The config file</h3>
 <pre><code>identities:
@@ -519,7 +521,7 @@ source:
 
 <section id="tests" data-g="The engineering" data-t="Testing strategy">
 <h2>Testing strategy: who tests the tester?</h2>
-<p>A measuring tool that is wrong is worse than none, because people believe it. 223 tests run in about 100 seconds without Docker. Five more check ragtomb against the demo's answer key.</p>
+<p>A measuring tool that is wrong is worse than none, because people believe it. 266 tests run in about 130 seconds without Docker. Seven more check ragtomb against the demo's answer key.</p>
 <div class="tw"><table><tr><th>Level</th><th>What it does</th><th>Example</th></tr>
 <tr><td>Pure functions</td><td>Data in, data out</td><td><code>time_to_clean</code> on a hand-written timeline</td></tr>
 <tr><td>Fake HTTP</td><td><code>httpx.MockTransport</code> answers instead of a server</td><td>A 500 becomes ERROR</td></tr>
@@ -545,15 +547,18 @@ source:
 <tr><td><code>test_settle</code></td><td class="n">10</td><td>A slow replica is waited out, spent questions are never reused, a leftover canary is named</td></tr>
 <tr><td><code>test_memory</code></td><td class="n">12</td><td>A chat that never forgets is labelled <code>memory</code>; a stale index isn't. Source-only leaks are counted</td></tr>
 <tr><td><code>test_stats</code></td><td class="n">22</td><td>The worked example, ties, censoring, and a rebuild from the log</td></tr>
-<tr><td><code>test_exit_codes</code></td><td class="n">4</td><td>The real command against a small fake app: a broken target exits 2, never 0</td></tr>
-<tr><td><code>test_ground_truth</code></td><td class="n">5</td><td>The answer key. Skipped unless <code>RAGTOMB_DEMO=1</code></td></tr>
+<tr><td><code>test_exit_codes</code></td><td class="n">7</td><td>The real command against a small fake app: a broken target exits 2, never 0</td></tr>
+<tr><td><code>test_slow_and_cached</code></td><td class="n">9</td><td>Indexes that lag, and apps that cache "I don't know"</td></tr>
+<tr><td><code>test_slo</code></td><td class="n">13</td><td>Limits: pass, fail, undecided</td></tr>
+<tr><td><code>test_report</code></td><td class="n">17</td><td>Exit codes, HTML, JUnit, escaping, no secrets</td></tr>
+<tr><td><code>test_ground_truth</code></td><td class="n">7</td><td>The answer key. Skipped unless <code>RAGTOMB_DEMO=1</code></td></tr>
 <tr><td><code>test_hooks</code></td><td class="n">9</td><td>Templating, escaping, timeouts, ID extraction</td></tr>
 <tr><td><code>test_attribution</code></td><td class="n">11</td><td>Every rule on small timelines such as <code>"LLCCCC"</code></td></tr>
 <tr><td><code>test_paraphrase</code></td><td class="n">8</td><td>Pools respect their distances with the real model</td></tr>
 <tr><td><code>test_probes</code></td><td class="n">8</td><td>No failure is ever read as clean</td></tr>
 <tr><td><code>test_layers</code></td><td class="n">7</td><td>Right layer, retirement, revoke control, update timing</td></tr>
 <tr><td><code>test_canary</code></td><td class="n">5</td><td>Shape, alphabet, look-alike rejection</td></tr>
-<tr><td><code>test_preflight</code></td><td class="n">3</td><td><code>check</code> cleans up even when it fails</td></tr>
+<tr><td><code>test_preflight</code></td><td class="n">4</td><td><code>check</code> cleans up even when it fails</td></tr>
 <tr><td><code>test_events</code></td><td class="n">1</td><td>Round trip, and a damaged last line</td></tr></table></div>
 <h3>Ideas worth stealing</h3>
 <ul><li><b>Fakes over mocks.</b> A mock checks that you called something. A fake <em>behaves</em> like the real thing, so it can reveal surprises. <code>LayeredTarget</code> found the attribution bug.</li>
@@ -564,8 +569,8 @@ source:
 <div class="quiz" data-q="tests"></div>
 </section>
 
-<section id="findings" data-g="The story" data-t="Thirteen findings">
-<h2>Thirteen findings</h2>
+<section id="findings" data-g="The story" data-t="Fourteen findings">
+<h2>Fourteen findings</h2>
 <p>Each is a real problem met while building. Learn them as stories: symptom, cause, fix, lesson.</p>
 <details open><summary>1. A fresh token is not a fresh canary</summary><p><b>Symptom.</b> A new canary "never got indexed": the app kept answering with the previous run's canary. <b>Cause.</b> Questions differing only in the token scored 0.91–0.97 against each other, above the cache's 0.88. <b>Fix.</b> Vary kind, attribute and unit, and reject canaries that are too similar. <b>Lesson.</b> Unique to a human isn't unique to an embedding.</p></details>
 <details><summary>2. A novel question can be too novel</summary><p><b>Symptom.</b> P3 was clean from the start, even before the delete. <b>Cause.</b> It was so different that retrieval never found the document. <b>Fix.</b> Require at least 0.55 similarity to the document. <b>Lesson.</b> Check that your instrument <em>can</em> detect the thing.</p></details>
@@ -580,6 +585,7 @@ source:
 <details><summary>11. Spending the ammunition too early</summary><p><b>Symptom.</b> One live trial in three gave no memory result. <b>Cause.</b> The stale index answered all six P5 questions in 13 s, and each was retired. When the index finally went clean, none were left to ask. <b>Fix.</b> Hold back the last two until retrieval is clean, because only then can a leak point to memory. <b>Lesson.</b> Spend a limited resource where it can still tell you something.</p></details>
 <details><summary>12. The previous trial answered</summary><p><b>Symptom.</b> 2 of 21 leaky trials never found their document. <b>Cause.</b> Two trials in a row drew the same topic. The old document, deleted but still in the stale index, was the closest match to the new question, and the app cached that wrong answer. <b>Fix.</b> A new canary avoids the last three topics. <b>Lesson.</b> The test failed its 5% limit, and the limit was right. Explain a failure before you loosen a threshold.</p></details>
 <details><summary>13. Both sides hung up at the same moment</summary><p><b>Symptom.</b> Now and then a probe failed with "server disconnected", and one such error made a 9 s leak look like 28 s. <b>Cause.</b> Our HTTP client and the server both close idle connections after 5 s, and later in a trial probes are 5 s apart. <b>Fix.</b> The client closes after 2 s. In a test of 1,500 requests, failures went from 25 to 0. <b>Lesson.</b> Two equal timeouts are a race. The side that starts requests should give up first.</p></details>
+<details><summary>14. Asking too early spoiled the question</summary><p><b>Symptom.</b> None yet: found by asking what GPTCache would do. <b>Cause.</b> While waiting for the index, ragtomb asked the exact question every second. An app that stores its "I don't know" keeps giving it after the document arrives. <b>Fix.</b> Waiting uses separate questions, far from all others, so a cached miss spoils only itself. After the delete the trap is reversed: one lucky clean answer gets cached too, so for such an app P3 needs three different clean questions. Live, with misses cached: 3 of 3 trials completed, the behaviour was detected each time, and 12 of 12 labels were right. <b>Lesson.</b> Measuring can change what you measure. Keep the questions that check readiness apart from the ones that count.</p></details>
 </section>
 
 <section id="results" data-g="The story" data-t="Results so far">
@@ -598,10 +604,10 @@ source:
 <section id="git" data-g="The story" data-t="How the work was shipped">
 <h2>How the work was shipped</h2>
 <div class="tw"><table><tr><th>PRs</th><th>Merged</th><th>What</th></tr>
-<tr><td>1–2</td><td>1 Dec</td><td>Demo stack; week 2 plumbing</td></tr><tr><td>3–4</td><td>6 Dec</td><td>Plumbing brought onto main; journal</td></tr><tr><td>5</td><td>6 Dec</td><td>Leak detector, reviewed before merge</td></tr><tr><td>6–9</td><td>6 Dec</td><td>Schedule, trial, <code>ragtomb run</code>, notes</td></tr><tr><td>10–14</td><td>8 Dec</td><td>Question pools, attribution, revoke and update, notes</td></tr><tr><td>15</td><td>8 Dec</td><td>First version of this page</td></tr><tr><td>16</td><td>16 Dec</td><td>This page becomes interactive</td></tr><tr><td>17–19</td><td>16 Dec</td><td>SETTLE, attribution under flapping, notes</td></tr><tr><td>20</td><td>18 Dec</td><td>New README</td></tr><tr><td>21–24</td><td>18 Dec</td><td>Memory probes, the echo fix, the P5 reserve, notes</td></tr><tr><td>25–28</td><td>18–19 Dec</td><td>Statistics, the idle-connection fix, correctness tests, notes</td></tr></table></div>
+<tr><td>1–2</td><td>1 Dec</td><td>Demo stack; week 2 plumbing</td></tr><tr><td>3–4</td><td>6 Dec</td><td>Plumbing brought onto main; journal</td></tr><tr><td>5</td><td>6 Dec</td><td>Leak detector, reviewed before merge</td></tr><tr><td>6–9</td><td>6 Dec</td><td>Schedule, trial, <code>ragtomb run</code>, notes</td></tr><tr><td>10–14</td><td>8 Dec</td><td>Question pools, attribution, revoke and update, notes</td></tr><tr><td>15</td><td>8 Dec</td><td>First version of this page</td></tr><tr><td>16</td><td>16 Dec</td><td>This page becomes interactive</td></tr><tr><td>17–19</td><td>16 Dec</td><td>SETTLE, attribution under flapping, notes</td></tr><tr><td>20</td><td>18 Dec</td><td>New README</td></tr><tr><td>21–24</td><td>18 Dec</td><td>Memory probes, the echo fix, the P5 reserve, notes</td></tr><tr><td>25–28</td><td>18–19 Dec</td><td>Statistics, the idle-connection fix, correctness tests, notes</td></tr><tr><td>29–31</td><td>19 Dec</td><td>Slow indexes and cached misses, reports and SLOs, notes</td></tr></table></div>
 <ul><li><b>One module per PR</b>, so each can be understood and reverted alone.</li><li><b>Conventional commits</b>: <code>feat(trial): …</code>, <code>fix(…)</code>, <code>docs(…)</code>.</li><li><b>Every commit passes tests</b>, which keeps <code>git bisect</code> useful.</li><li><b>Real dates</b> only.</li></ul>
 <div class="box"><p><b>The stacked PR mistake.</b> PR 2 was based on PR 1's branch. It was merged into <em>that branch</em>, so "merged" was true while <code>main</code> had none of it. PR 3 repaired this. Always check a PR's base branch.</p></div>
-<p><b>Exit codes</b> are how a CI system will read ragtomb: 0 all targets met, 1 a target missed, 2 broken or inconclusive. 2 differs from 1 because "we couldn't measure" needs a different fix from "it leaks". Today <code>run</code> returns 0 or 2; 1 arrives with the SLO check in week 4.</p>
+<p><b>Exit codes</b> are how a CI system will read ragtomb: 0 all targets met, 1 a target missed, 2 broken or inconclusive. 2 differs from 1 because "we couldn't measure" needs a different fix from "it leaks". A broken target beats an inconclusive trial, since the leak was still measured. Try <code>--slo "delete.p95 &lt; 60s"</code>.</p>
 </section>
 
 <section id="land" data-g="The story" data-t="What else exists">
@@ -622,7 +628,7 @@ source:
 <pre><code>brew install uv gh                      # Docker Desktop must be running too
 cd ~/Documents/ragtomb
 uv sync --extra embed                   # includes the embedding model library (large)
-uv run pytest -q                        # expect: 223 passed, 5 skipped
+uv run pytest -q                        # expect: 266 passed, 7 skipped
 uv run ruff check src tests             # expect: All checks passed!</code></pre>
 <h3>2. Start the demo</h3>
 <pre><code>docker compose -f demo/docker-compose.yml --env-file demo/profiles/leaky.env up -d --build
@@ -683,10 +689,12 @@ uv run ragtomb run -c my.yaml -n 3 --max-wait 2m</code></pre>
 <h2>What is left to build</h2>
 <h3>Week 3: done</h3>
 <p>Week 3 is complete: memory probes, source-only counts, statistics and the correctness tests.</p>
-<div class="box warn"><p><b>Known gap: indexes that lag for about a minute or more.</b> P3 asks a new question after every leak, waiting at most 5 s. Twelve questions last about 47 s. If the index is stale for longer, P3 runs out and no layer can be named. The wait should stretch to fit the pool. Not built yet.</p>
-<p><b>Known gap: apps that cache "I don't know".</b> While waiting for the index, ragtomb asks the exact question again and again. An app that caches its misses would keep answering "I don't know" after the document arrives, and every trial would be INCONCLUSIVE. The demo never caches misses, but GPTCache, a week 5 target, may. Not built yet.</p></div>
+<div class="box"><p><b>Fixed on 19 December: slow indexes.</b> Twelve P3 questions lasted about 47 s. The pool is now about 27, and the last five are spread evenly in log time up to 90% of the maximum wait. Live, with a sync every 90 s: P3 cleared at 85.3 s and 85.7 s, with 8 of 8 labels right (2 trials). It still had questions left, so the stretching itself is only tested in simulation.</p>
+<p><b>Fixed on 19 December: apps that cache "I don't know".</b> See <a href="#findings">finding 14</a>.</p></div>
 <div class="box"><p><b>Fixed on 16 December.</b> Testing this guide showed that apps that split reads with a slow replica could not be measured. See <a href="#findings">findings 8 and 9</a>. One failed request late in a trial breaks the clean run and can move TTC a long way: a dropped connection at 27 s once gave P1 a TTC of 28 s, though its last leak was at 9 s. Our own client was the likely cause (<a href="#findings">finding 13</a>), and that is fixed. A real server error still has this effect. The lower bound shows it.</p></div>
 <h3>Week 4: make it usable</h3>
+<p><b>Done:</b> reports and the SLO check. Try <code>uv run ragtomb report --html</code> after any run. <b>Left:</b> the adapters, <code>ragtomb demo</code> and the GitHub Action.</p>
+<div class="box eng"><p><b>Engineer's lens.</b> An SLO has three answers, not two. If a trial still leaks when you stop at 45 s, then "p95 &lt; 60 s" is neither kept nor broken. It is undecided, and the exit code is 2. With only pass and fail, a shorter wait would turn a leaking app green.</p></div>
 <ul><li><b>White-box adapters</b> for pgvector and Redis: <code>contains(canary) → bool</code>, to confirm inferred layers.</li><li><b>Reports</b>: terminal, HTML with survival curves, JSON, and JUnit for CI, all rebuilt from the log.</li><li><b>SLO check</b>: read <code>"delete.p95 &lt; 60s"</code> and set the exit code.</li><li><b><code>ragtomb demo</code></b>: one command, a result in under 60 s.</li><li><b>GitHub Action</b>. First to be cut if time runs out.</li></ul>
 <p>Done when CI fails on leaky and passes on fixed.</p>
 <h3>Week 5: launch</h3>
@@ -706,7 +714,7 @@ uv run ragtomb run -c my.yaml -n 3 --max-wait 2m</code></pre>
 <h3>Deeper questions. Answer aloud, then open</h3>
 <details><summary>Why not just look inside the databases?</summary><p>You often can't, and it wouldn't show what users get. A chunk may exist but be filtered out, or be gone while a cache still answers. Looking inside is useful later, to confirm a layer.</p></details>
 <details><summary>How can you trust a layer you never see?</summary><p>By elimination. A novel question can't be cached, so it reveals retrieval's state. The inference can be compared with a ground-truth header in the demo app. That automated comparison is still to be built; so far I checked the labels against profiles with known faults.</p></details>
-<details><summary>What does ragtomb get wrong?</summary><p>It can't split exact from semantic caches when both leak. If the index lags for about a minute or more, the novel questions run out. A replica is only suspected from flaps. TTC is only as precise as the gap between probes, and backoff makes P2 and P3 coarser. Spelled-out numbers are missed. It assumes its embedding model is close to the target's. One failed request late in a trial can push TTC up, because an error breaks the clean run; the lower bound stays honest. And a killed process can leave its canary behind, which ragtomb reports but doesn't clean up.</p></details>
+<details><summary>What does ragtomb get wrong?</summary><p>It can't split exact from semantic caches when both leak. If the index lags for a minute or more, the time for novel questions gets coarse. A replica is only suspected from flaps. TTC is only as precise as the gap between probes, and backoff makes P2 and P3 coarser. Spelled-out numbers are missed. It assumes its embedding model is close to the target's. One failed request late in a trial can push TTC up, because an error breaks the clean run; the lower bound stays honest. And a killed process can leave its canary behind, which ragtomb reports but doesn't clean up.</p></details>
 <details><summary>How would you fix a leaky RAG app?</summary><p>Check permissions and existence against live data at query time first, because that protects you even when the index is stale. Then invalidate caches by document, after or together with the index. Then use event-driven sync with a periodic full reconcile as a safety net.</p></details>
 <details><summary>Why not a shorter cache TTL?</summary><p>It only limits the damage, and costs hit rate on every request. It also doesn't stop a refill from a stale index. It is a backstop, not a fix.</p></details>
 <details><summary>How would this scale to a big production app?</summary><p>The probe load is fixed by the tool (at most 20 per second), so app size hardly matters. What changes is noise: many servers with their own caches mean more flaps, so I'd want more trials, a larger K and a longer watch.</p></details>

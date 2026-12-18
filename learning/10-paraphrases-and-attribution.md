@@ -126,6 +126,9 @@ Runs every scenario that has a hook in the config. One line per trial with P1, P
 TTC and inferred layer, plus `bob-control` (revoke) and `new-value` (update). Then a summary per
 scenario and class from `stats.py` (note [11](11-statistics.md)).
 
+Since 19 Dec there is a fourth pool, the wait questions, and P3 is larger: see
+[note 09](09-timing-engine.md), "Two gaps closed".
+
 ## Live check (6–8 Dec): all three demo profiles
 
 | Profile | What it has | P1 | P2 | P3 |
