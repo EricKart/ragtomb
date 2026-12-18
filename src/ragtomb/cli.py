@@ -121,6 +121,7 @@ def run(
     max_wait: str | None = typer.Option(None, help="Override run.max_wait, e.g. 90s or 10m."),
     dwell: float = typer.Option(30.0, help="Random wait before t0 is uniform in [0, DWELL] seconds."),
     k: int = typer.Option(3, help="Consecutive CLEAN probes that make a stable run."),
+    index_timeout: float = typer.Option(120.0, help="Seconds to wait for a new canary to be indexed."),
     results: Path = typer.Option(Path("results"), help="Where results/<run-id>/ goes."),
 ) -> None:
     """Run the configured scenarios and write results/<run-id>/events.jsonl."""
@@ -158,7 +159,7 @@ def run(
         console.print("[yellow]no embedder (install ragtomb\\[embed]): the cross-trial similarity guard is off "
                       "and P3 falls back to 1-2 pre-measured questions per canary[/yellow]")
     factory = CanaryFactory(embed)
-    tc = TrialConfig(k=k, max_wait=wait, pre_t0_dwell=dwell)
+    tc = TrialConfig(k=k, max_wait=wait, pre_t0_dwell=dwell, index_timeout=index_timeout)
     classes = [str(x) for x in tc.classes]
     log = EventLog.for_run(results)
     console.print(f"run [bold]{log.run_id}[/bold] · {c.ask.url} · {n} trials · max_wait {wait:g}s · events {log.path}")
@@ -207,6 +208,8 @@ def run(
 
     if not any("P5" in r.pools for r in res):
         console.print("P5 (conversation memory) was not tested: it needs {{session_id}} in `ask` and the embedder")
+    if any(r.caches_misses for r in res):
+        console.print("This app caches \"I don't know\" answers, so P3 used a new question for each check.")
     _print_summary(summarise(res))
     bad = [r for r in res if r.status != "ok"]
     if bad:

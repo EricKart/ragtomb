@@ -125,6 +125,7 @@ def healthz() -> dict[str, Any]:
             "cache_ttl": S.cache_ttl,
             "cache_invalidate": S.cache_invalidate,
             "cache_key_includes_acl": S.cache_key_includes_acl,
+            "cache_misses": S.cache_misses,
             "sync_mode": S.sync_mode,
             "sync_interval": S.sync_interval,
             "read_from_replica": S.read_from_replica,
@@ -211,8 +212,8 @@ def ask(body: AskIn, response: Response, authorization: str | None = Header(None
             result, layer = caches.get_semantic(scope, qvec), "semantic_cache"
     if result is None:
         result, layer = _generate(user, qvec, body.session_id)
-        # Never cache "I don't know": a cached miss would hide a canary that is still indexing.
-        if S.cache_enabled and result["sources"] and layer != "memory":
+        # "I don't know" is cached only with CACHE_MISSES=1: a new document then stays invisible for CACHE_TTL.
+        if S.cache_enabled and (result["sources"] or S.cache_misses) and layer != "memory":
             caches.put(scope, q, qvec, result)
 
     if body.session_id and result["sources"]:

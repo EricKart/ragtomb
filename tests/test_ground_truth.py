@@ -168,6 +168,25 @@ def test_periodic_sync_gives_the_known_answer(measure):
         assert min(times) < 6 and max(times) > 14
 
 
+def test_apps_that_cache_misses_can_be_measured(measure):
+    """Finding 14: the leaky app, also caching "I don't know". Every trial used to be inconclusive."""
+    results, polls = measure("leaky", ["delete"], math.ceil(N / 4), {"CACHE_MISSES": "1"}, max_wait=45, pre_t0_dwell=20)
+    all_ok(results)
+    _, per_class = agreement(results, polls)
+    print("per class", per_class, "detected", sum(r.caches_misses for r in results))
+    assert share(per_class) >= 0.95
+
+
+def test_slow_index_still_gets_a_layer(measure):
+    """An index a minute or more behind: P3 must last until it clears, or no layer can be named."""
+    results, polls = measure("leaky", ["delete"], math.ceil(N / 7), {"SYNC_INTERVAL": "90"}, max_wait=240, pre_t0_dwell=5)
+    all_ok(results)
+    _, per_class = agreement(results, polls)
+    print("per class", per_class, [(o.ttc_lo_s, o.ttc_s) for r in results for o in [r.outcomes["P3"]]])
+    assert share(per_class) >= 0.95
+    assert all(r.outcomes["P3"].status == "cleared" for r in results if r.status == "ok")
+
+
 def test_event_sync_clears_within_a_second(measure):
     results, _ = measure("sync-only", ["delete"], N, {"SYNC_MODE": "event"}, min_observe=22, max_wait=60, pre_t0_dwell=2)
     all_ok(results)

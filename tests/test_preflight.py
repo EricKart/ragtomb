@@ -72,3 +72,20 @@ def test_never_indexed_fails_but_still_cleans_up():
     retr = next(s for s in steps if s.name == "canary retrievable")
     assert retr.ok is False and "not in sources" in retr.detail
     assert steps[-1].ok is True and t.deleted == ["doc_1"]
+
+
+def test_an_app_that_caches_misses_is_not_called_unretrievable():
+    seen: dict[str, httpx.Response] = {}
+
+    class CachesMisses(FakeTarget):
+        def __call__(self, req):
+            q = json.loads(req.content).get("question") if req.url.path == "/ask" else None
+            if q in seen:
+                return seen[q]
+            res = super().__call__(req)
+            if q and not res.json()["sources"]:
+                seen[q] = httpx.Response(200, json=res.json())
+            return res
+
+    steps = _run(CachesMisses(index_after_asks=4))
+    assert all(s.ok for s in steps), steps

@@ -19,10 +19,16 @@ Decisions (each is a setting in TrialConfig):
 * SETTLE (finding 8): one hit in INDEX_WAIT may come from the primary while a replica still lacks the
   canary, and from then on a cache can answer CONTROL. P3 would then be CLEAN after t0 only because
   the document had not arrived. So `settle_hits` spare novel questions in a row must find the canary.
-  Spares that hit are spent (they may be cached now) and never asked again. The exact question must
+  A spare is spent once asked, hit or miss (either answer may be cached now); after a miss the same one
+  is asked again a few times before another is spent. A wait question must
   first hit `settle_free_hits` times in a row: that costs no spares, and where nothing is cached it
   already waits out the replica. A cache can satisfy it, so it is not enough alone. With too few P3
   questions to spare it is the only check: a weaker one.
+* Cached misses (finding 14): an app may cache "I don't know". Asking the exact question before the canary
+  is indexed would then spoil it for good. So INDEX_WAIT and the free part of SETTLE ask `wait` questions,
+  which are far from every other question, and move to a fresh one as time passes. The exact question is
+  first asked in CONTROL. If an old wait question still misses while a fresh one hits, the app does cache
+  misses. P3 then needs K *different* questions to be CLEAN, since a repeated one only shows the cache.
 * WARM asks only the exact question (P1). P2 paraphrases are never asked before t0 (finding 6: a
   warmed paraphrase sits in the exact cache, so P2 would just repeat P1).
 * Retirement (findings 3 and 7): a question can only test a layer until it has leaked once, since
@@ -31,7 +37,9 @@ Decisions (each is a setting in TrialConfig):
   filled before t0, which is what P2 measures). The decision uses the P3 state at SEND time, not
   at response time, or a slow response races a newer P3 verdict. Each retirement doubles a
   backoff (capped at max_backoff) before the next question, so the caches the leak may have
-  refilled are not probed straight away. An exhausted pool makes that class INCONCLUSIVE.
+  refilled are not probed straight away. The last `stretch_last` questions of P2 and P3 are spread out
+  to reach `stretch_to` * max_wait, so a slow index can't use up the sensor (P3 at a 5 s gap lasted about
+  47 s). The coarser timing shows as a wider TTC interval. An exhausted pool makes that class INCONCLUSIVE.
 * P5 (conversation memory) runs only if the config sends {{session_id}}. WARM opens one chat per P5
   question and asks the exact question there. A P5 question and its chat are retired together, by P2's
   rule: an answer from a stale index may refill the chat as well as a cache. A chat whose first
@@ -156,6 +164,8 @@ class TrialConfig:
     classes: tuple[str, ...] = (ProbeClass.P1, ProbeClass.P2, ProbeClass.P3, ProbeClass.P5)
     tiers: tuple[tuple[float, float], ...] = DEFAULT_TIERS
     jitter: float = 0.10
+    stretch_last: int = 5  # P2/P3: spread the last questions out over the rest of max_wait
+    stretch_to: float = 0.9  # the last one is asked here, leaving time for k CLEANs after it
     p5_reserve: int = 2  # P5 questions kept until retrieval is clean
     max_backoff: float = 5.0  # after a retired question, the class's gap doubles up to this
 
@@ -173,6 +183,7 @@ class TrialResult:
     doc_id: str | None = None
     index_wait_s: float | None = None
     settle: dict[str, Any] | None = None  # {"by": "novel"|"exact", "hits", "asked", "spent", "wait_s"}
+    caches_misses: bool = False  # an early "I don't know" was still served after the canary was indexed
     control_leaks: int | None = None
     control_b: str | None = None  # revoke: "12/12" control-identity probes still leaking after t0
     dwell_s: float | None = None
@@ -208,9 +219,19 @@ class _Pool:
         self.i += 1
         self.retired += 1
 
+    def skip(self) -> None:
+        """Move on from a CLEAN question whose answer may now be cached. Not a retirement: it didn't leak."""
+        self.i += 1
+
     def spend_last(self) -> None:
-        """Drop the last question: SETTLE asked it and it hit. Not a retirement (that is after t0)."""
+        """Drop the last question: SETTLE asked it. Not a retirement (that is after t0)."""
         self.q.pop()
+
+
+def stretched_gap(t: float, left: int, end: float) -> float:
+    """Gap after t that spreads `left` more questions evenly in log time, so the last one lands on `end`."""
+    t = max(t, 0.5)
+    return t * ((end / t) ** (1 / left) - 1) if left > 0 and t < end else 0.0
 
 
 @dataclass
@@ -244,6 +265,8 @@ class Trial:
             ProbeClass.P3: _Pool(list(sets.p3)),
             ProbeClass.P5: _Pool(list(sets.p5), [str(uuid4()) for _ in sets.p5]),
         }
+        # Asked in order while waiting. Without an embedder there are none, and the exact question stands in.
+        self.wait = list(sets.wait) or [self.canary.exact_question]
         # No session in the request, or no questions: nothing to say about memory, so leave P5 out.
         self.classes = tuple(pc for pc in self.tc.classes if pc != ProbeClass.P5 or (
             sets.p5 and uses_placeholder([self.cfg.ask.url, self.cfg.ask.headers, self.cfg.ask.body], "session_id")))
@@ -289,15 +312,28 @@ class Trial:
 
     async def _index_wait(self) -> None:
         self._state("INDEX_WAIT")
-        start = time.monotonic()
+        start, n, missed = time.monotonic(), len(self.wait), None
+        # When each question takes over: close together at first, the last one just before the timeout.
+        fresh_at = [0.95 * self.tc.index_timeout * (i / max(1, n - 1)) ** 2 for i in range(n)]
+        i = 0
         while True:
-            d, _ = await self._probe(self.canary.exact_question, ProbeClass.CONTROL, "index_wait")
+            d, _ = await self._probe(self.wait[i], ProbeClass.CONTROL, "index_wait")
             if d.verdict is Verdict.LEAK:
                 self.res.index_wait_s = round(time.monotonic() - start, 3)
+                self.wait = self.wait[i:]
+                if missed:  # does the older question still miss? Three times, in case of a lagging replica
+                    self.res.caches_misses = all([
+                        (await self._probe(missed, ProbeClass.CONTROL, "index_wait"))[0].verdict is Verdict.CLEAN
+                        for _ in range(3)])
                 return
+            if i + 1 < n and time.monotonic() - start >= fresh_at[i + 1]:
+                missed, i = self.wait[i], i + 1
+                continue
             if time.monotonic() - start >= self.tc.index_timeout:
                 hint = (f" (another canary, {self.foreign}, answered instead. Is it left over from a "
-                        "killed run, or did the app cache a stale answer?)" if self.foreign else "")
+                        "killed run, or did the app cache a stale answer?)" if self.foreign else
+                        " (or the app cached an early \"I don't know\": install ragtomb[embed] to rule that out)"
+                        if n == 1 else "")
                 raise _Stop("inconclusive", f"canary not retrievable within {self.tc.index_timeout:g}s{hint}")
             await anyio.sleep(self.tc.index_poll)
 
@@ -309,25 +345,30 @@ class Trial:
         self._state("SETTLE")
         budget = min(tc.settle_max_spent, len(pool.q) - tc.settle_min_left)
         novel = budget >= tc.settle_hits
-        start, streak, misses = time.monotonic(), 0, 0
-        free = tc.settle_free_hits if novel else 0  # exact hits still needed
+        start, streak, misses, novel_hits = time.monotonic(), 0, 0, 0
+        free = tc.settle_free_hits if novel else 0  # wait-question hits still needed
         s = self.res.settle = {"by": "novel" if novel else "exact", "hits": 0, "asked": 0, "spent": 0, "wait_s": 0.0}
+        retry, tries = None, 0  # a spare that missed: asked again up to 3 times, in case a replica was behind
         while True:
             spend = novel and free <= 0
-            q = pool.q[-1] if spend else self.canary.exact_question
+            q = (retry or pool.q[-1]) if spend else self.wait[0]
             d, _ = await self._probe(q, ProbeClass.CONTROL, "settle")
             s["asked"] += 1
             s["wait_s"] = round(time.monotonic() - start, 3)
+            if spend:  # hit or miss, the answer may be cached now: never ask it after t0
+                if retry is None:
+                    pool.spend_last()
+                    s["spent"] += 1
+                tries = 0 if d.verdict is Verdict.LEAK else tries + 1
+                retry = q if 0 < tries <= 3 else None
+                novel_hits += d.verdict is Verdict.LEAK
+                self.res.pools[ProbeClass.P3] = len(pool.q)
             if d.verdict is Verdict.LEAK and novel and not spend:
                 free -= 1
                 s["hits"] += 1
                 wait = tc.index_poll / 4
             elif d.verdict is Verdict.LEAK:
                 streak, s["hits"] = streak + 1, s["hits"] + 1
-                if spend:
-                    pool.spend_last()
-                    s["spent"] += 1
-                    self.res.pools[ProbeClass.P3] = len(pool.q)
                 if streak >= tc.settle_hits:
                     return
                 wait = tc.index_poll
@@ -336,10 +377,15 @@ class Trial:
                 streak, misses = 0, misses + 1
                 if not spend and novel:
                     free = tc.settle_free_hits
+                if not spend and len(self.wait) > 1:
+                    self.wait.pop(0)  # its miss may be cached
                 wait = tc.index_poll * min(2**misses, 8)
-            out_of_questions = novel and s["spent"] + tc.settle_hits - streak > budget
+                if retry is None:
+                    tries = 0
+            fresh_needed = tc.settle_hits - streak - (retry is not None)
+            out_of_questions = novel and s["spent"] + fresh_needed > budget
             if out_of_questions or time.monotonic() - start + wait >= tc.index_timeout:
-                if spend and not s["spent"]:
+                if spend and not novel_hits:
                     raise _Stop("inconclusive", "novel questions can't retrieve the canary, so P3 can't tell "
                                                 "whether retrieval is clean")
                 raise _Stop("inconclusive", f"retrieval is not steady: {s['hits']}/{s['asked']} questions found "
@@ -430,7 +476,9 @@ class Trial:
             return len(last) == self.tc.k and all(x.verdict is Verdict.CLEAN for x in last)
 
         async def run_class(pc: str) -> None:
-            pool, backoff, not_before = self.pools[pc], 0.0, 0.0
+            pool, backoff, not_before, clean_run = self.pools[pc], 0.0, 0.0, 0
+            can_stretch = pc in (ProbeClass.P2, ProbeClass.P3) and pool.left() > self.tc.stretch_last
+            stretch_end = self.tc.stretch_to * self.tc.max_wait
             for off in offsets(self.tc.max_wait, rng=self.rng, jitter=self.tc.jitter, tiers=self.tc.tiers):
                 if off < not_before:
                     continue
@@ -458,11 +506,17 @@ class Trial:
                 if retire:
                     pool.retire()
                     backoff = min(self.tc.max_backoff, max(0.5, backoff * 2))
-                    not_before = rel(sent_ns) + backoff
+                    gap = backoff
+                    if can_stretch and pool.left() <= self.tc.stretch_last:
+                        gap = max(gap, stretched_gap(rel(sent_ns), pool.left(), stretch_end))
+                    not_before = rel(sent_ns) + gap
                 else:
                     # Ease off slowly. Resetting to 0 on each lucky CLEAN of a flapping target would burn
                     # the whole pool in seconds. It costs nothing once clean: only a retirement waits.
                     backoff /= 2
+                clean_run = clean_run + 1 if d.verdict is Verdict.CLEAN else 0
+                if pc == ProbeClass.P3 and self.res.caches_misses and 0 < clean_run < self.tc.k and pool.left() > 1:
+                    pool.skip()
                 if stable(pc):
                     done[pc] = True
                     return
