@@ -89,7 +89,8 @@ def _show(metric: str, lo: float, hi: float) -> str:
     if metric in PERCENTILES:
         return f"{lo:.1f} s" if lo == hi else f"> {math.floor(lo)} s" if lo else "not measured"
     n = f"{lo:g}" if lo == hi else f"{lo:g} to {hi:g}"
-    return f"{n} {'flaps' if metric == 'flaps' else 'trials'}" if hi < math.inf else "not measured"
+    unit = ("flap" if metric == "flaps" else "trial") + ("" if hi == 1 else "s")
+    return f"{n} {unit}" if hi < math.inf else "not measured"
 
 
 def check_slo(slo: Slo, stats: Sequence[ClassStats]) -> SloResult:
