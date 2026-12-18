@@ -30,6 +30,7 @@ wait: asked before t0, only to learn when the canary is indexed. An app may cach
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
@@ -113,7 +114,7 @@ class ProbeSets:
 
 
 def _cos(a: Sequence[float], b: Sequence[float]) -> float:
-    return sum(x * y for x, y in zip(a, b, strict=True))
+    return math.sumprod(a, b)
 
 
 def _p5_candidates(c: Canary) -> list[str]:
@@ -214,7 +215,10 @@ def load_embedder(model: str) -> Embed | None:
     except ImportError:
         return None
     name = model.removeprefix("sentence-transformers/")
-    m = SentenceTransformer(name)
+    try:  # a downloaded model needs no network: no delay, and nobody learns that a test is running
+        m = SentenceTransformer(name, local_files_only=True)
+    except (OSError, ValueError):
+        m = SentenceTransformer(name)
 
     def embed(texts: Sequence[str]) -> list[list[float]]:
         return [list(map(float, v)) for v in m.encode(list(texts), normalize_embeddings=True)]

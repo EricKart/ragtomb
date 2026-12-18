@@ -19,6 +19,7 @@ without ever merging two different tokens.
 
 from __future__ import annotations
 
+import math
 import random
 import re
 import secrets as _secrets
@@ -176,7 +177,7 @@ Embed = Callable[[Sequence[str]], list[list[float]]]  # returns L2-normalised ve
 
 
 def _cos(a: Sequence[float], b: Sequence[float]) -> float:
-    return sum(x * y for x, y in zip(a, b, strict=True))
+    return math.sumprod(a, b)
 
 
 class CanaryFactory:

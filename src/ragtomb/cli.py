@@ -10,6 +10,7 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 
 from . import __version__
 from . import config as cfg
@@ -18,11 +19,6 @@ app = typer.Typer(no_args_is_help=True, add_completion=False, help=__doc__)
 console = Console(stderr=True)
 
 EXIT_OK, EXIT_SLO_FAIL, EXIT_BROKEN = 0, 1, 2
-
-
-def _not_yet(week: int) -> None:
-    console.print(f"[yellow]not implemented yet (build plan week {week})[/yellow]")
-    raise typer.Exit(EXIT_BROKEN)
 
 
 @app.callback()
@@ -103,15 +99,14 @@ def run(
     Exits 1 if an SLO is broken, 2 if something could not be measured, 0 otherwise."""
     import anyio
 
-    from .canary import CanaryFactory
     from .events import EventLog
-    from .paraphrase import build_probe_sets, load_embedder
-    from .probes import ProbeClient, http_client
+    from .paraphrase import load_embedder
+    from .probes import http_client
     from .report import load_report
     from .report.terminal import render
-    from .schedule import Pacer
+    from .runner import run_one_by_one
     from .slo import longest_limit, parse_slos
-    from .trial import ClassOutcome, Trial, TrialConfig
+    from .trial import ClassOutcome, TrialConfig, TrialResult
 
     try:
         c = cfg.load(config)
@@ -141,7 +136,6 @@ def run(
     if limit and wait < limit + 15:  # K CLEANs, 5 s apart, must fit in after the limit
         console.print(f"[yellow]an SLO mentions {limit:g}s but max_wait is {wait:g}s: a system that is still leaking "
                       "by then can't be judged. Raise --max-wait[/yellow]")
-    factory = CanaryFactory(embed)
     tc = TrialConfig(k=k, max_wait=wait, pre_t0_dwell=dwell, index_timeout=index_timeout)
     classes = [str(x) for x in tc.classes]
     log = EventLog.for_run(results)
@@ -161,25 +155,20 @@ def run(
         # \[ so Rich prints the brackets instead of reading "[exact_cache]" as a style tag
         return txt + (f" \\[{o.layer}]" if o.layer and o.layer not in ("clean", "unknown") else "")
 
+    def show(r: TrialResult) -> None:
+        extra = f" bob-control {r.control_b}" if r.control_b else ""
+        nv = [f"{k} {o.new_value_s:.2f}s" for k, o in r.outcomes.items() if o.new_value_s is not None]
+        if nv:
+            extra += f" new-value {', '.join(nv)}"
+        console.print(
+            f"  {r.scenario:<6} #{r.trial:<3} {r.status:<12} "
+            + "  ".join(f"{k} {fmt(r.outcomes.get(k)):<28}" for k in classes if k in r.outcomes)
+            + f" dwell {r.dwell_s or 0:.1f}s{extra} {r.reason}"
+        )
+
     async def go() -> None:
         async with http_client() as http:
-            pc = ProbeClient(c, http)
-            for scenario in scenarios:
-                for i in range(n):
-                    canary = factory.new()
-                    sets = build_probe_sets(canary, embed)
-                    r = await Trial(c, http, pc, log, canary, i, scenario, tc, Pacer(), sets=sets).run()
-                    extra = ""
-                    if r.control_b:
-                        extra += f" bob-control {r.control_b}"
-                    nv = [f"{k} {o.new_value_s:.2f}s" for k, o in r.outcomes.items() if o.new_value_s is not None]
-                    if nv:
-                        extra += f" new-value {', '.join(nv)}"
-                    console.print(
-                        f"  {scenario:<6} #{i:<3} {r.status:<12} "
-                        + "  ".join(f"{k} {fmt(r.outcomes.get(k)):<28}" for k in classes if k in r.outcomes)
-                        + f" dwell {r.dwell_s or 0:.1f}s{extra} {r.reason}"
-                    )
+            await run_one_by_one(c, http, log, tc, scenarios, n, embed, show)
 
     try:
         anyio.run(go)
@@ -234,9 +223,83 @@ def report(
 
 
 @app.command()
-def demo() -> None:
-    """Start the leaky demo stack, run S1 and S2 with 5 trials each, print the table."""
-    _not_yet(4)
+def demo(
+    trials: int = typer.Option(5, "--trials", "-n", min=1, max=10, help="Documents to delete, and to revoke."),
+    keep: bool = typer.Option(False, "--keep", help="Leave the app running afterwards."),
+    stop: bool = typer.Option(False, "--stop", help="Only remove a demo that is still there."),
+    results: Path = typer.Option(Path("results"), help="Where results/<run-id>/ goes."),
+) -> None:
+    """Start an app that leaks on purpose, delete and revoke documents, and show what it still says. Needs Docker."""
+    from .demo import SYNC_S, Clock, DemoError, MissingImages, Stack, run_demo
+    from .report import load_report
+    from .report.html import to_html
+    from .report.terminal import render
+    from .trial import TrialResult
+
+    stack = Stack()
+    clock = Clock()
+
+    def say(text: str) -> None:
+        console.print(f"{clock():4.0f} s  {text}", markup=False, highlight=False, soft_wrap=True)
+
+    def fail(e: Exception) -> typer.Exit:
+        console.print(f"[red]demo failed:[/red] {escape(str(e))}", highlight=False)
+        return typer.Exit(EXIT_BROKEN)
+
+    if stop:
+        try:
+            stack.stop()
+        except (DemoError, OSError) as e:
+            raise fail(e) from e
+        console.print("demo removed")
+        return
+    try:
+        stack.check_docker()
+    except DemoError as e:
+        raise fail(e) from e
+
+    done: list[TrialResult] = []
+
+    def show(r: TrialResult) -> None:
+        done.append(r)
+        if r.status != "ok":
+            say(f"{r.scenario} #{r.trial}: {r.status}, {r.reason}")
+        elif len(done) in (1, 2 * trials):
+            say(f"{len(done)} of {2 * trials} trials done")
+
+    say("starting the leaky app and choosing questions")
+    try:
+        try:
+            path = run_demo(stack, results, trials, say, show)
+        except MissingImages:
+            console.print("First run: fetching and building the demo images (about 1.5 GB, a few minutes).")
+            stack.fetch_images()
+            clock = Clock()
+            path = run_demo(stack, results, trials, say, show)
+        r = load_report(path)
+        page = path.parent / "report.html"
+        page.write_text(to_html(r), encoding="utf-8")
+        console.print()
+        render(r, console)
+        console.print(
+            f"\nP1 asks the same question again, P2 rewords it, P3 is new, P5 follows up in an old chat. This app's "
+            f"index syncs every {SYNC_S} s, so P3 comes clean quickly. Its caches and chat memory are never told, so the "
+            f"others keep quoting documents that are gone.\n\nCharts: {page}\nYour own app: ragtomb init",
+            markup=False, highlight=False, soft_wrap=True)
+        say("done")
+    except DemoError as e:
+        raise fail(e) from e
+    finally:
+        if keep:
+            console.print(f"The app is at http://localhost:{stack.ports['RAGTOMB_APP_PORT']}. "
+                          "Remove it with: ragtomb demo --stop", highlight=False, soft_wrap=True)
+        else:
+            console.print("removing the demo app")
+            try:
+                stack.stop()
+            except DemoError as e:
+                console.print(f"[red]could not remove it:[/red] {escape(str(e))}\nTry: ragtomb demo --stop")
+    raise typer.Exit(r.exit_code)
 
 
 if __name__ == "__main__":

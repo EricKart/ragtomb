@@ -69,7 +69,7 @@ services:
 
   app:
     build: ./app
-    image: ragtomb-demo-app
+    image: ragtomb-demo-app:${RAGTOMB_DEMO_TAG:-latest}
     environment: *app-env
     ports: ["8000:8000"]
     depends_on:
@@ -83,7 +83,7 @@ services:
 
   sync-worker:
     build: ./app
-    image: ragtomb-demo-app
+    image: ragtomb-demo-app:${RAGTOMB_DEMO_TAG:-latest}
     command: ["python", "-m", "ragdemo.sync_worker"]
     environment: *app-env
     depends_on:
