@@ -58,3 +58,11 @@ def test_cli_init_writes_template(tmp_path):
 
 def test_unbuilt_commands_exit_2():
     assert CliRunner().invoke(app, ["run"]).exit_code == 2
+
+
+def test_redacted_hides_store_addresses_typed_into_the_config(tmp_path):
+    p = tmp_path / "c.yaml"
+    p.write_text('whitebox:\n  pgvector: { dsn: "host=h password=hunter2", table: chunks }\n'
+                 '  redis_cache: { url: "redis://:hunter2@h:6379", scan: "cache:*" }\n')
+    d = cfg.redacted(p)
+    assert "hunter2" not in str(d) and d["whitebox"]["pgvector"] == {"dsn": "***", "table": "chunks"}

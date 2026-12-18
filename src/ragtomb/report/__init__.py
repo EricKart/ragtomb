@@ -46,6 +46,10 @@ class Report:
         return [r for r in self.results if r.status != "ok"]
 
     @property
+    def looked_inside(self) -> bool:
+        return any(held for r in self.results for held in r.stores.values())
+
+    @property
     def missing(self) -> int:
         return max(0, (self.planned or 0) - len(self.results))
 
@@ -68,6 +72,9 @@ def _spans(events: list[dict[str, Any]]) -> dict[tuple[str, int, str], list[Span
     for e in events:
         if e["kind"] == "probe" and e.get("phase") == "poll" and "scenario" in e:
             probes.setdefault((e["scenario"], e["trial"], e["probe_class"]), []).append((e["t_rel_s"], e["verdict"]))
+        elif e["kind"] == "whitebox" and e.get("phase") == "poll":
+            probes.setdefault((e["scenario"], e["trial"], e["store"]), []).append(
+                (e["t_rel_s"], "HELD" if e["held"] else "GONE"))
     out: dict[tuple[str, int, str], list[Span]] = {}
     for key, seq in probes.items():
         spans = out[key] = []

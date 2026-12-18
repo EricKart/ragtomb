@@ -34,11 +34,15 @@ source:
   cleanup:                                  # runs even if the trial crashed
     command: "python scripts/purge.py {{doc_id}}"
 
-# Optional: read stores directly to confirm (never decide) which layer leaked.
+# Optional: look inside the stores to confirm (never decide) which layer leaked. Read only.
+# Needs: pip install 'ragtomb[whitebox]'. Names must start with pgvector or redis.
 # whitebox:
-#   pgvector:         { dsn: "${PG_PRIMARY}", table: chunks, match: "metadata->>'doc_id' = %(doc_id)s" }
+#   pgvector:         { dsn: "${PG_PRIMARY}", table: chunks, match: "metadata->>'doc_id' = %(doc_id)s",
+#                       text: content,                         # chunk text column: needed to judge an update
+#                       readable: "%(identity)s = ANY(acl)" }  # who may read the row: needed to judge a revoke
 #   pgvector_replica: { dsn: "${PG_REPLICA}", table: chunks, match: "metadata->>'doc_id' = %(doc_id)s" }
-#   redis_cache:      { url: "redis://localhost:6379", scan: "cache:*" }
+#   redis_cache:      { url: "${REDIS_URL}", scan: "cache:*", shared: true }   # shared: one cache for all users
+#   redis_memory:     { url: "${REDIS_URL}", scan: "mem:*", role: memory }
 
 run:
   scenarios: [delete, revoke, update]

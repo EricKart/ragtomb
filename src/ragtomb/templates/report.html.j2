@@ -16,7 +16,7 @@ p{margin:6px 0}.mut{color:var(--mut)}.card{background:var(--card);border:1px sol
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:6px 12px 6px 0;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--mut);font-weight:500}
 td{font-variant-numeric:tabular-nums}td.wrap{white-space:normal}svg{display:block;width:100%;height:auto}svg text{fill:var(--mut);font-size:10px}.ev{min-width:640px}
 .g{stroke:var(--line);stroke-width:1}.curve{fill:none;stroke:var(--series);stroke-width:2;stroke-linejoin:round}.dot{fill:var(--series);stroke:var(--card);stroke-width:2}
-.LEAK{fill:var(--leak)}.CLEAN{fill:var(--clean)}.ERROR{fill:var(--error)}.m:hover{opacity:.7}.x{stroke:var(--mut);stroke-width:1;visibility:hidden}
+.LEAK{fill:var(--leak)}.CLEAN{fill:var(--clean)}.ERROR{fill:var(--error)}.HELD{fill:var(--series)}.GONE{fill:var(--line)}.m:hover{opacity:.7}.x{stroke:var(--mut);stroke-width:1;visibility:hidden}
 .key{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;margin:8px 0}.key svg{width:22px;height:12px;display:inline-block;vertical-align:-1px;margin-right:5px}
 #tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);padding:4px 8px;border-radius:6px;font-size:12px;display:none;z-index:9}
 </style>
@@ -35,7 +35,7 @@ td{font-variant-numeric:tabular-nums}td.wrap{white-space:normal}svg{display:bloc
 <div class="card scroll"><table><tr>{% for h in head %}<th>{{ h }}</th>{% endfor %}</tr>
 {% for row in rows %}<tr>{% for c in row %}<td>{{ c }}</td>{% endfor %}</tr>
 {% endfor %}</table></div>
-<p class="mut">TTC is the time from the change until the app is clean for good. "&gt; 60 s" means it still leaked when we stopped watching. Layers are inferred from outside the app.</p>
+<p class="mut">TTC is the time from the change until the app is clean for good. "&gt; 60 s" means it still leaked when we stopped watching. Layers are inferred from outside the app.{% if r.looked_inside %} "Confirmed" means a look inside the named store found the document there while the app leaked it.{% endif %}</p>
 {% for s in sections %}
 <h2>{{ s.name|capitalize }}</h2>
 <p class="mut">Share of trials still leaking, by seconds after the change. A curve that ends above 0% has trials that never came clean.</p>
@@ -56,11 +56,11 @@ td{font-variant-numeric:tabular-nums}td.wrap{white-space:normal}svg{display:bloc
 </div>
 {% if s.evidence.rows %}
 <details class="card" open><summary><b>The evidence:</b> every answer, trial by trial</summary>
-<div class="key mut"><span><svg viewBox="0 0 22 12"><rect class="LEAK" y="1" width="22" height="10"/></svg>leaked</span><span><svg viewBox="0 0 22 12"><rect class="CLEAN" y="5" width="22" height="3"/></svg>clean</span><span><svg viewBox="0 0 22 12"><rect class="ERROR" y="3" width="22" height="6"/></svg>error</span><span>seconds after the change</span></div>
+<div class="key mut"><span><svg viewBox="0 0 22 12"><rect class="LEAK" y="1" width="22" height="10"/></svg>leaked</span><span><svg viewBox="0 0 22 12"><rect class="CLEAN" y="5" width="22" height="3"/></svg>clean</span><span><svg viewBox="0 0 22 12"><rect class="ERROR" y="3" width="22" height="6"/></svg>error</span>{% if s.evidence.stores %}<span><svg viewBox="0 0 22 12"><rect class="HELD" y="3" width="22" height="6"/></svg>store held it</span><span><svg viewBox="0 0 22 12"><rect class="GONE" y="5" width="22" height="3"/></svg>gone from the store</span>{% endif %}<span>seconds after the change</span></div>
 <div class="scroll"><svg class="ev" viewBox="0 0 {{ geo.EW }} {{ s.evidence.height }}" role="img" aria-label="Probe results per trial">
 {% for x, t in s.evidence.xticks %}<line class="g" x1="{{ x }}" x2="{{ x }}" y1="8" y2="{{ s.evidence.axis }}"/><text x="{{ x }}" y="{{ s.evidence.axis + 12 }}" text-anchor="middle">{{ t }}</text>{% endfor %}
 {% for row in s.evidence.rows %}<text x="0" y="{{ row.y + 8 }}">{{ row.label }}</text><text x="{{ geo.EL - 8 }}" y="{{ row.y + 8 }}" text-anchor="end">{{ row.cls }}</text>
-{% for m in row.marks %}<rect class="m {{ m.v }}" data-tip="{{ m.tip }}" x="{{ m.x }}" width="{{ m.w }}" {% if m.v == "LEAK" %}y="{{ row.y }}" height="10"{% elif m.v == "CLEAN" %}y="{{ row.y + 4 }}" height="3"{% else %}y="{{ row.y + 2 }}" height="6"{% endif %}/>{% endfor %}
+{% for m in row.marks %}<rect class="m {{ m.v }}" data-tip="{{ m.tip }}" x="{{ m.x }}" width="{{ m.w }}" {% if m.v == "LEAK" %}y="{{ row.y }}" height="10"{% elif m.v in ("CLEAN", "GONE") %}y="{{ row.y + 4 }}" height="3"{% else %}y="{{ row.y + 2 }}" height="6"{% endif %}/>{% endfor %}
 
 {% endfor %}</svg></div></details>
 {% endif %}

@@ -13,6 +13,7 @@ from collections.abc import Callable, Sequence
 import anyio
 import httpx
 
+from .adapters import Store
 from .canary import Canary, CanaryFactory, Embed
 from .config import Config
 from .events import EventLog
@@ -37,25 +38,27 @@ def prepare(scenarios: Sequence[str], n: int, embed: Embed | None) -> list[Prepa
 
 async def run_one_by_one(
     cfg: Config, http: httpx.AsyncClient, log: EventLog, tc: TrialConfig, scenarios: Sequence[str], n: int,
-    embed: Embed | None, on_result: Callable[[TrialResult], None],
+    embed: Embed | None, on_result: Callable[[TrialResult], None], stores: Sequence[Store] = (),
 ) -> None:
     factory, probes = CanaryFactory(embed), ProbeClient(cfg, http)
     for scenario in scenarios:
         for i in range(n):
             c = factory.new()
             sets = build_probe_sets(c, embed)
-            on_result(await Trial(cfg, http, probes, log, c, i, scenario, tc, Pacer(), sets=sets).run())
+            on_result(await Trial(cfg, http, probes, log, c, i, scenario, tc, Pacer(), sets=sets,
+                                  stores=stores).run())
 
 
 async def run_together(
     cfg: Config, http: httpx.AsyncClient, log: EventLog, tc: TrialConfig, trials: Sequence[Prepared], pacer: Pacer,
-    on_result: Callable[[TrialResult], None],
+    on_result: Callable[[TrialResult], None], stores: Sequence[Store] = (),
 ) -> None:
     """Every trial at once, sharing one pacer, so the total load stays capped."""
     probes = ProbeClient(cfg, http)
 
     async def one(scenario: str, i: int, c: Canary, sets: ProbeSets) -> None:
-        on_result(await Trial(cfg, http, probes, log, c, i, scenario, tc, pacer, random.Random(), sets).run())
+        on_result(await Trial(cfg, http, probes, log, c, i, scenario, tc, pacer, random.Random(), sets,
+                              stores).run())
 
     async with anyio.create_task_group() as tg:
         for t in trials:
