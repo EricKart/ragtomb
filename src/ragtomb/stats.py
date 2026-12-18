@@ -11,6 +11,8 @@ Decisions:
 * cleared -> an event at ttc_s. never_cleared -> censored at observed_s. At equal times events come
   first (the convention: a trial censored at t was still being watched at t).
 * error and inconclusive are not in the curve (they measured nothing) but are always counted and shown.
+* A class that ran out of questions while leaking (`cut_short`) is censored at its last probe, not dropped:
+  slow trials are the ones that run out, so dropping them would flatter the target.
 * A trial whose positive control failed is inconclusive for every class, even if it has outcomes.
 * Percentile p = the first time S(t) <= 1 - p. If the curve never gets there it is "not reached", and all
   we can say is "longer than `watched_s`".
@@ -70,6 +72,7 @@ class ClassStats:
     leaked: int = 0  # measured trials with at least one LEAK after t0
     cleared: int = 0
     never_cleared: int = 0
+    cut_short: int = 0  # ran out of questions while still leaking: censored
     errors: int = 0
     inconclusive: int = 0
     flaps: int = 0
@@ -84,7 +87,7 @@ class ClassStats:
 
     @property
     def measured(self) -> int:
-        return self.cleared + self.never_cleared
+        return self.cleared + self.never_cleared + self.cut_short
 
     @property
     def p95_is_slowest(self) -> bool:
@@ -101,7 +104,7 @@ def class_stats(scenario: str, probe_class: str, results: Iterable[TrialResult])
             continue  # the class was not part of this trial (P5 without sessions)
         st.trials += 1
         o: ClassOutcome | None = r.outcomes.get(probe_class)
-        if r.status == "inconclusive" or (o is not None and o.status == "inconclusive"):
+        if r.status == "inconclusive" or (o is not None and o.status == "inconclusive" and not o.leaks):
             st.inconclusive += 1
             continue
         if o is None or o.status == "error":
@@ -113,7 +116,8 @@ def class_stats(scenario: str, probe_class: str, results: Iterable[TrialResult])
             point.append(Duration(o.ttc_s))
             low.append(Duration(o.ttc_s if o.ttc_lo_s is None else o.ttc_lo_s))
         else:
-            st.never_cleared += 1
+            st.never_cleared += o.status == "never_cleared"
+            st.cut_short += o.status == "inconclusive"
             point.append(Duration(o.observed_s, censored=True))
             low.append(Duration(o.observed_s, censored=True))
         st.flaps += o.flaps

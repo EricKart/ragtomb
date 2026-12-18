@@ -46,6 +46,8 @@ def _print_summary(rows: list[ClassStats]) -> None:
     for ln in lines:  # not a rich Table: it cuts cells off in a narrow terminal or a CI log
         text = "  ".join(c.ljust(w) for c, w in zip(ln, widths, strict=True)).rstrip()
         console.print(text, markup=False, highlight=False, soft_wrap=True)
+    if cut := sum(s.cut_short for s in rows):
+        console.print(f"{cut} result(s) ran out of questions while still leaking: counted as 'longer than' that moment.")
     if any(s.p95_is_slowest and s.leaked for s in rows):
         console.print("With fewer than 20 measured trials, p95 is the slowest trial.")
 

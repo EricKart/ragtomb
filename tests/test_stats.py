@@ -105,6 +105,14 @@ def test_errors_and_inconclusive_are_counted_but_not_in_the_curve():
     assert s.p50 == 5 and s.curve == [(0, 1), (5, 0)]
 
 
+def test_running_out_of_questions_while_leaking_is_kept_as_longer_than():
+    """The slowest trials are the ones that run out. Dropping this one would report p95 = 10 s."""
+    ran_out = ClassOutcome("inconclusive", observed_s=47, leaks=12, layer="retrieval")
+    s = stats(cleared(8), cleared(10), ran_out)
+    assert (s.measured, s.leaked, s.cut_short, s.inconclusive, s.never_cleared) == (3, 3, 1, 0, 0)
+    assert s.p50 == 10 and s.p95 is None and fmt_percentile(s, 0.95) == "> 47 s"
+
+
 def test_failed_control_discards_the_outcomes_it_came_with():
     """Revoke: bob lost access too. P1 looks clean, but only because the app is broken."""
     s = class_stats("revoke", "P1", [trial(cleared(0.1), status="inconclusive", scenario="revoke")])
