@@ -1,0 +1,91 @@
+name: ragtomb
+description: Measure how long a RAG app keeps quoting deleted documents, and fail the build if it takes too long.
+branding: { icon: clock, color: red }
+
+inputs:
+  config:
+    description: Path of the ragtomb config. Secrets belong in env, as ${VAR} in the config.
+    default: ragtomb.yaml
+  slo:
+    description: "Limits to enforce, e.g. 'delete.p95 < 60s'. Empty: the ones in the config."
+    default: ""
+  trials:
+    description: "Trials per scenario. Empty: the number in the config."
+    default: ""
+  max-wait:
+    description: "How long to watch each document, e.g. 90s or 10m. Empty: the value in the config."
+    default: ""
+  dwell:
+    description: The delete happens after a random wait of up to this many seconds. Use at least the app's sync interval.
+    default: "30"
+  artifact-name:
+    description: Name of the uploaded report. Must differ between jobs of one workflow run.
+    default: ragtomb-report
+
+outputs:
+  exit-code:
+    description: "0: every limit was kept. 1: a limit was broken. 2: something could not be measured."
+    value: ${{ steps.run.outputs.exit-code }}
+  results:
+    description: Folder with report.html, junit.xml, report.json and events.jsonl. Empty if the run never started.
+    value: ${{ steps.run.outputs.results }}
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        enable-cache: false
+
+    - name: Install ragtomb
+      shell: bash
+      run: |
+        uv venv --quiet --python 3.12 "$RUNNER_TEMP/ragtomb-venv"
+        # The CPU build of torch: the default one on Linux brings gigabytes of GPU libraries.
+        uv pip install --quiet --python "$RUNNER_TEMP/ragtomb-venv" --torch-backend cpu \
+          "ragtomb[embed,whitebox] @ file://$(cd "$GITHUB_ACTION_PATH" && pwd)"
+
+    - name: Keep the embedding model between runs
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/huggingface
+        key: ragtomb-model-${{ runner.os }}-${{ hashFiles(inputs.config) }}
+
+    # Inputs go in through env. Written into the script with ${{ }}, they could run as shell code.
+    - name: Run ragtomb
+      id: run
+      shell: bash
+      env:
+        CONFIG: ${{ inputs.config }}
+        SLO: ${{ inputs.slo }}
+        TRIALS: ${{ inputs.trials }}
+        MAX_WAIT: ${{ inputs.max-wait }}
+        DWELL: ${{ inputs.dwell }}
+        COLUMNS: "160"
+      run: |
+        ragtomb="$RUNNER_TEMP/ragtomb-venv/bin/ragtomb"
+        out="$(mktemp -d "$RUNNER_TEMP/ragtomb-XXXXXX")"
+        args=(run --config "$CONFIG" --dwell "$DWELL" --results "$out")
+        if [ -n "$SLO" ]; then args+=(--slo "$SLO"); fi
+        if [ -n "$TRIALS" ]; then args+=(--trials "$TRIALS"); fi
+        if [ -n "$MAX_WAIT" ]; then args+=(--max-wait "$MAX_WAIT"); fi
+
+        code=0
+        "$ragtomb" "${args[@]}" || code=$?
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+
+        # No event log: the config was wrong, and the message above says how.
+        log="$(find "$out" -name events.jsonl | head -n 1)"
+        if [ -n "$log" ]; then
+          echo "results=$(dirname "$log")" >> "$GITHUB_OUTPUT"
+          "$ragtomb" report --html --junit --json --results "$out" > "$out/summary.txt" 2>&1 || cat "$out/summary.txt"
+          { echo '## ragtomb'; echo '````text'; grep -v '^wrote ' "$out/summary.txt"; echo '````'; } >> "$GITHUB_STEP_SUMMARY"
+        fi
+        exit "$code"
+
+    - name: Upload the report
+      if: always() && steps.run.outputs.results != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.run.outputs.results }}
