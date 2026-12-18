@@ -1,0 +1,73 @@
+name: ci
+
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.14"]
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked --extra whitebox
+      # Not from the lock file: there, torch on Linux is the GPU build.
+      - run: uv pip install --torch-backend cpu "sentence-transformers>=3"
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync pytest -q -rs
+
+  # The tool against an app whose faults are known: it must fail the leaky one and pass the fixed one.
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { profile: leaky, exit: "1", slo: FAIL }
+          - { profile: fixed, exit: "0", slo: PASS }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Start the ${{ matrix.profile }} app
+        run: docker compose -f demo/docker-compose.yml --env-file demo/profiles/${{ matrix.profile }}.env up -d --build --wait
+      - uses: ./
+        id: ragtomb
+        continue-on-error: true
+        with:
+          config: examples/demo.ragtomb.yaml
+          trials: "1"
+          max-wait: 75s
+          dwell: "20"
+          artifact-name: ragtomb-${{ matrix.profile }}
+      # The exit code alone is not enough: Python also exits 1 when it crashes.
+      - name: Must be exit code ${{ matrix.exit }} and ${{ matrix.slo }}
+        env:
+          CODE: ${{ steps.ragtomb.outputs.exit-code }}
+          RESULTS: ${{ steps.ragtomb.outputs.results }}
+          WANT_CODE: ${{ matrix.exit }}
+          WANT_SLO: ${{ matrix.slo }}
+        run: |
+          jq -c '.slos[]' "$RESULTS/report.json"
+          echo "exit code $CODE"
+          test "$CODE" = "$WANT_CODE"
+          jq -e --arg want "$WANT_SLO" '(.slos | length) > 0 and all(.slos[]; .status == $want)' "$RESULTS/report.json"
+      - name: App logs
+        if: failure()
+        run: docker compose -f demo/docker-compose.yml logs --tail 100
