@@ -22,7 +22,6 @@ from collections import Counter
 from pathlib import Path
 
 import anyio
-import httpx
 import pytest
 
 from ragtomb import config
@@ -30,7 +29,7 @@ from ragtomb.attribution import CONSISTENT_WITH
 from ragtomb.canary import CanaryFactory
 from ragtomb.events import EventLog, read_events
 from ragtomb.paraphrase import build_probe_sets, load_embedder
-from ragtomb.probes import ProbeClient
+from ragtomb.probes import ProbeClient, http_client
 from ragtomb.schedule import Pacer
 from ragtomb.stats import class_stats, load_results
 from ragtomb.trial import Trial, TrialConfig
@@ -79,7 +78,7 @@ def measure(tmp_path, embed):
 
         async def trials(log: EventLog) -> None:
             factory = CanaryFactory(embed)
-            async with httpx.AsyncClient() as http:
+            async with http_client() as http:
                 probes = ProbeClient(cfg, http, record_ground_truth=True)
                 for scenario in scenarios:
                     for i in range(n):
