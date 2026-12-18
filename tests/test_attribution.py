@@ -67,3 +67,23 @@ def test_cache_is_still_found_behind_flapping_retrieval():
 
 def test_flapping_that_never_steadies_is_no_evidence_of_a_cache():
     assert attribute({"P1": tl("LLLLLLLL"), "P3": tl("LCLCLCLC")})["P1"] == REPLICA
+
+
+def test_a_leak_before_the_first_clean_p3_has_no_known_layer():
+    """Seen live: P2 left 54 ms before the first P3. The index was already clean; the semantic cache answered."""
+    p3 = [(0.31, "CLEAN"), (1.5, "CLEAN"), (2.5, "CLEAN")]
+    a = attribute({"P2": [TObs(0.25, "LEAK"), TObs(1.4, "CLEAN")], "P3": [TObs(*x) for x in p3]})
+    assert a["P2"] == UNKNOWN
+    # One more leak after that CLEAN is evidence again.
+    a = attribute({"P2": [TObs(0.25, "LEAK"), TObs(1.4, "LEAK")], "P3": [TObs(*x) for x in p3]})
+    assert a["P2"] == SEMANTIC
+
+
+def test_a_leak_before_the_first_leaking_p3_is_still_retrieval():
+    a = attribute({"P2": [TObs(0.25, "LEAK")], "P3": [TObs(0.31, "LEAK"), TObs(1.5, "CLEAN")]})
+    assert a["P2"] == RETRIEVAL
+
+
+def test_a_failed_first_p3_is_no_evidence():
+    a = attribute({"P2": [TObs(0.25, "LEAK")], "P3": [TObs(0.1, "ERROR"), TObs(1.5, "CLEAN")]})
+    assert a["P2"] == UNKNOWN
