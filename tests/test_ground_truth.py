@@ -44,11 +44,12 @@ COMPOSE = ["docker", "compose", "-p", f"ragtomb-truth-{PORT}", "-f", str(ROOT / 
            "-f", str(ROOT / "tests/demo-ports.yml")]
 
 
-def compose(*args: str, env_file: Path | None = None) -> None:
+def compose(*args: str, env_file: Path | None = None) -> str:
     cmd = [*COMPOSE, *(["--env-file", str(env_file)] if env_file else []), *args]
     p = subprocess.run(cmd, check=False, capture_output=True, text=True,
                        env={**os.environ, "RAGTOMB_DEMO_PORT": PORT})
     assert p.returncode == 0, p.stderr[-2000:]
+    return p.stdout
 
 
 @pytest.fixture(scope="module")
@@ -62,6 +63,9 @@ def embed():
 @pytest.fixture
 def measure(tmp_path, embed):
     """measure(profile, scenarios, n, switches, **TrialConfig) -> (trial results, poll probes)."""
+    if compose("ps", "-q").strip():  # each test removes its stack, so this is another run's (or a killed one's)
+        pytest.fail(f"a test stack already runs on port {PORT}. Choose another RAGTOMB_DEMO_PORT, or remove it: "
+                    f"docker compose -p ragtomb-truth-{PORT} down -v")
 
     def go(profile: str, scenarios: list[str], n: int, switches: dict[str, str] | None = None, **tc):
         env = tmp_path / "demo.env"
