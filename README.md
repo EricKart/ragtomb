@@ -6,9 +6,9 @@ When a company deletes a file or removes someone's access, its RAG assistant can
 
 It tests an app from the outside, over HTTP. It needs the address where you ask questions, plus a way to create, delete and change access to a test document.
 
-`Python 3.12` · `266 tests` · `FastAPI` · `Postgres + pgvector` · `Redis` · `Docker`
+`Python 3.12` · `299 tests` · `FastAPI` · `Postgres + pgvector` · `Redis` · `Docker`
 
-> **Status:** in progress. Delete, revoke and update tests work today. Reports and pass/fail limits for CI work too. Tests on popular RAG stacks are [not built yet](#status).
+> **Status:** in progress. Delete, revoke and update tests work today, and so do reports and the GitHub Action. Tests on popular RAG stacks are [not built yet](#status).
 
 ## What it finds
 
@@ -63,8 +63,15 @@ Needs Docker and [uv](https://docs.astral.sh/uv/). No GPU or API key.
 
 ```bash
 git clone https://github.com/EricKart/ragtomb.git && cd ragtomb
-uv sync --extra embed
+uv sync --extra embed --extra whitebox
+uv run ragtomb demo
+```
 
+This starts the leaky app, deletes five documents, revokes access to five more and shows what the app still says about them. It takes about a minute on a recent laptop. The first run takes longer, because it downloads images and a small language model. Everything runs on your own machine and is removed at the end.
+
+### The full test, step by step
+
+```bash
 # start the app that leaks on purpose (uses ports 8000, 5432, 5433 and 6379)
 docker compose -f demo/docker-compose.yml --env-file demo/profiles/leaky.env up -d --build --wait
 
@@ -89,16 +96,34 @@ uv run ragtomb check       # tries one test document from start to finish
 uv run ragtomb run
 ```
 
-To use it in CI, set limits. The exit code is 1 if a limit is broken, 2 if something could not be measured, 0 if all is well:
+Fill in how to ask a question, and how to create, delete and revoke a document. Keys and passwords come from environment variables. Use a test environment: ragtomb creates and deletes documents and sends many questions.
+
+If you can give it read access to your Postgres and Redis, add them under `whitebox` in the config. ragtomb then looks inside and reports whether the layer it named is confirmed.
+
+So far it has only been run against the demo app.
+
+## Use it in CI
+
+Set limits. The exit code is 1 if a limit is broken, 2 if something could not be measured, 0 if all is well:
 
 ```bash
 uv run ragtomb run --slo "delete.p95 < 60s, revoke.never_cleared == 0"
 uv run ragtomb report --junit --html
 ```
 
-Fill in how to ask a question, and how to create, delete and revoke a document. Keys and passwords come from environment variables. Use a test environment: ragtomb creates and deletes documents and sends many questions.
+Or use the GitHub Action, after the step that starts your app:
 
-So far it has only been run against the demo app.
+```yaml
+- uses: EricKart/ragtomb@<commit>
+  with:
+    config: ragtomb.yaml
+    slo: "delete.p95 < 60s, revoke.never_cleared == 0"
+    trials: "5"
+```
+
+It puts the results on the summary page and uploads the HTML report, also when the build fails. The report contains your app's answers, and on a public repo any signed-in user can download it, so use a test app with invented data.
+
+This repo [runs the same Action](.github/workflows/ci.yml) on its demo app: the leaky version must fail, the fixed one must pass.
 
 ## Status
 
@@ -110,7 +135,8 @@ So far it has only been run against the demo app.
 | Conversation memory leaks, for apps that accept a session ID | Working |
 | Survival statistics and p95 with uncleared trials included | Working |
 | HTML, JSON and JUnit reports, pass/fail limits for CI | Working |
-| Looking inside Postgres and Redis to confirm the layer, GitHub Action, one-command demo | Next |
+| Looking inside Postgres and Redis to confirm the layer | Working |
+| GitHub Action, one-command demo | Working |
 | Published results for LangChain, LlamaIndex, GPTCache and Open WebUI | Planned |
 
 **Known limits:** a server error late in a trial can make the reported time longer than the real leak; the lower bound in the summary shows it. If the search index stays stale for a minute or more, the time for a brand-new question gets coarser, and its range says how coarse. Exact and semantic caches can't be told apart when both leak.

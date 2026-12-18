@@ -85,7 +85,8 @@ From outside, ragtomb can't see layers directly. It infers the leaking layer by 
 
 - P1 leaks and P2, P3 are clean: **exact answer cache**.
 - P2 leaks and P3 is clean: **semantic cache**.
-- P3 leaks, or the canary is in P4's sources: **retrieval layer** (index, a replica, or a re-ingestion).
+- P3 leaks: **retrieval layer** (index, a replica, or a re-ingestion). The canary in P4's sources proves a leak but not the layer, because a cached answer carries its old sources too.
+- P3 never leaked, and all other leaks came before its first answer: **unknown**.
 - P5 leaks and a new-session P3 is clean: **conversation memory**.
 
 The report labels every layer "inferred (black-box)" or "confirmed (white-box)" and shows the evidence matrix behind it. White-box adapters (Architecture section) confirm the layer by looking inside each store.
@@ -277,7 +278,7 @@ SLO revoke.never_cleared == 0 ... PASS
 **CI integration:**
 
 - **Exit codes:** `0` when every SLO passes, `1` when an SLO fails, `2` for an inconclusive or broken run. A broken run is never treated as a pass.
-- **GitHub Action:** `uses: <you>/ragtomb-action@v1` with `config:` and `slo:` inputs. It uploads the HTML report as a build artifact.
+- **GitHub Action:** `uses: EricKart/ragtomb@<commit>` with `config:` and `slo:` inputs. It uploads the HTML report as a build artifact.
 - **pytest plugin (v1.1):** a `ragtomb_trial` fixture, so teams can write their own assertions in existing test suites.
 
 ## Leaky demo stack

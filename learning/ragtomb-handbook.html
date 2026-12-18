@@ -85,7 +85,7 @@ svg { display:block; width:100%; height:auto; } svg text { fill:var(--ink); font
 <header>
 <h1>The ragtomb bible</h1>
 <p>You delete a document. How long does your RAG app keep answering from it, and which part of the system is responsible? This page teaches you everything needed to answer that, to explain how ragtomb does it, and to run and extend it yourself.</p>
-<p class="mut">It describes the code on <code>main</code> as of 16 December 2026 (PR #15). If this page and the code disagree, trust the code.</p>
+<p class="mut">It describes the code on <code>main</code> as of 19 December 2026 (PR #37). If this page and the code disagree, trust the code.</p>
 </header>
 
 <section id="start" data-g="Begin" data-t="How to learn from this page">
@@ -408,6 +408,7 @@ WHERE user = ANY(d.acl)</code></pre>
 <tr><td>P3 leaks</td><td><code>retrieval</code></td></tr>
 <tr><td>P3 leaks again after being clean</td><td><code>retrieval_replica?</code> (a suspicion, hence the question mark)</td></tr>
 <tr><td>P1 or P2 leaks only while P3 leaks</td><td><code>retrieval</code>, or <code>retrieval_replica?</code> if P3 flapped</td></tr>
+<tr><td>Every leak came before the first P3 verdict, and P3 never leaked</td><td><code>unknown</code> (<a href="#findings">finding 15</a>)</td></tr>
 <tr><td>P2 leaks while P3 is clean</td><td><code>semantic_cache</code></td></tr>
 <tr><td>P5 leaks while P3 is clean</td><td><code>memory</code></td></tr>
 <tr><td>P1 leaks while P3 is clean, and P2 is clean</td><td><code>exact_cache</code></td></tr>
@@ -415,9 +416,32 @@ WHERE user = ANY(d.acl)</code></pre>
 <div class="lab" id="att"><h3>Lab: be the detective</h3><p>One column per second. Load a system or click cells to invent one, and name the layers before you check.</p>
 <div class="row"><select id="attP" aria-label="Example systems"></select><button class="pri" id="attPlay">Play over time</button></div><div class="cells" id="attG"></div><div class="out" id="attO" aria-live="polite"></div></div>
 <h3>Why "exact or semantic" can't be split</h3>
-<p>If both caches hold the answer, the exact question would be served by either one and the user sees the same text. No outside observation can separate them. Saying "either" is correct, and guessing would be a bug. Looking inside Redis, the week 4 white-box adapter, can settle it.</p>
+<p>If both caches hold the answer, the exact question would be served by either one and the user sees the same text. No outside observation can separate them. Saying "either" is correct, and guessing would be a bug. <a href="#inside">Looking inside the stores</a> can tell you that the cache held it, but both kinds often share one Redis.</p>
 <div class="box eng"><p><b>Engineer's lens: what is this observation evidence of?</b> An early version labelled P1 "either" when only an exact cache existed. It asked for P2's latest verdict and found a leak from 0.2 s earlier, but <em>retrieval</em> had served that leak. The verdict was right and the inference was wrong. Now a P2 leak counts as cache evidence only if retrieval was clean when it was sent.</p></div>
 <div class="quiz" data-q="attr"></div>
+</section>
+
+<section id="inside" data-g="How ragtomb works" data-t="Looking inside the stores">
+<h2>Looking inside the stores</h2>
+<p>From outside, ragtomb <em>infers</em> a layer. If you give it read access to Postgres and Redis, it can check: was the document really gone from the index at that moment, and did the cache really hold the answer?</p>
+<p><b>Only an answer can prove a leak.</b> The stores say only whether the named layer fits. A row that is still in a table is no leak if the app never shows it.</p>
+<div class="tw"><table><tr><th>Scenario</th><th>Postgres is asked</th><th>Redis is asked</th></tr>
+<tr><td>delete</td><td>Is the row there?</td><td>Does a key hold the secret number?</td></tr>
+<tr><td>revoke</td><td>Is it there <em>and readable by the person who lost access</em>?</td><td>The same, if the entry could reach that person</td></tr>
+<tr><td>update</td><td>Does it still hold the old number?</td><td>The same</td></tr></table></div>
+<p>Redis is searched for the secret and not for the name, because a cache stores the question too, and the question names the canary even when the stored answer is "I don't know".</p>
+<h3>Two rules against false proof</h3>
+<ol><li><b>A positive control.</b> A store that doesn't show the document <em>before</em> t0, when it is certainly there, is ignored afterwards. Otherwise a misspelled table name would look like a perfectly clean index.</li>
+<li><b>Two looks must agree.</b> A store is looked at about once a second. What it held between two looks is known only if both show the same.</li></ol>
+<p>For a cache or a chat there is a third condition: only leaks after the index was clean count. Before that, the index could have answered.</p>
+<div class="lab" id="wb"><h3>Lab: what does this look prove?</h3><p>ragtomb says <code>semantic_cache</code>. P2 leaked at 2.4 s. Set what the looks showed, and predict the verdict first.</p>
+<div class="row"><label>Cache before t0 <select id="wbB"><option value="1">held it</option><option value="0">didn't show it</option></select></label>
+<label>Cache at 2 s <select id="wbE"><option value="1">held it</option><option value="0">gone</option></select></label>
+<label>Cache at 3 s <select id="wbL"><option value="1">held it</option><option value="0">gone</option></select></label>
+<label>Index at 2 s and 3 s <select id="wbI"><option value="0">gone</option><option value="1">held it</option></select></label></div>
+<div class="out" id="wbO" aria-live="polite"></div></div>
+<div class="box eng"><p><b>Engineer's lens: suspect both.</b> In 30 demo trials this check confirmed 109 labels and contradicted one. That looked like a bug in the new code. The log showed that the old code was wrong: see <a href="#findings">finding 15</a>.</p></div>
+<div class="quiz" data-q="inside"></div>
 </section>
 
 <section id="stats" data-g="How ragtomb works" data-t="Statistics across trials">
@@ -458,18 +482,18 @@ a censored trial leaves n without changing S</code></pre>
 <g fill="var(--panel)" stroke="var(--line)" stroke-width="1.5"><rect x="5" y="30" width="430" height="360" rx="11"/><rect x="585" y="30" width="270" height="360" rx="11"/></g>
 <text x="8" y="20" font-weight="650">ragtomb</text><text x="588" y="20" font-weight="650">target RAG app</text>
 <g fill="var(--asoft)" stroke="var(--accent)"><rect x="22" y="48" width="396" height="42" rx="7"/><rect x="22" y="104" width="190" height="52" rx="7"/><rect x="228" y="104" width="190" height="52" rx="7"/><rect x="22" y="170" width="396" height="48" rx="7"/><rect x="22" y="232" width="190" height="48" rx="7"/><rect x="228" y="232" width="190" height="48" rx="7"/><rect x="22" y="294" width="190" height="36" rx="7"/></g>
-<g fill="var(--esoft)" stroke="var(--err)"><rect x="228" y="294" width="190" height="36" rx="7"/><rect x="22" y="342" width="396" height="36" rx="7"/></g>
+<g fill="var(--asoft)" stroke="var(--accent)"><rect x="228" y="294" width="190" height="36" rx="7"/><rect x="22" y="342" width="396" height="36" rx="7"/></g>
 <text x="34" y="74">cli.py, config.py: read ragtomb.yaml</text><text x="34" y="126">canary.py</text><text class="m" x="34" y="145">fresh fake document</text><text x="240" y="126">paraphrase.py</text><text class="m" x="240" y="145">P2 and P3 pools</text>
 <text x="34" y="190">trial.py, schedule.py</text><text class="m" x="34" y="208">states, timing, retirement, TTC</text><text x="240" y="253">hooks.py, probes.py</text><text class="m" x="240" y="271">talk to the target</text><text x="34" y="253">detect.py, attribution.py</text><text class="m" x="34" y="271">verdict, then layer</text>
-<text x="34" y="317">events.py → events.jsonl</text><text x="240" y="317">stats.py</text><text x="34" y="365">report/ and slo.py; adapters/ (to build)</text>
+<text x="34" y="317">events.py → events.jsonl</text><text x="240" y="317">stats.py</text><text x="34" y="365">report/, slo.py; adapters/, whitebox.py</text>
 <g fill="var(--code)" stroke="var(--line)"><rect x="602" y="48" width="236" height="44" rx="7"/><rect x="602" y="112" width="236" height="44" rx="7"/><rect x="602" y="182" width="236" height="32" rx="7"/><rect x="602" y="222" width="236" height="32" rx="7"/><rect x="602" y="262" width="236" height="32" rx="7"/><rect x="602" y="302" width="236" height="32" rx="7"/></g>
 <text x="614" y="75">document API</text><text x="614" y="139">/ask</text><text x="614" y="203">exact cache</text><text x="614" y="243">semantic cache</text><text x="614" y="283">memory</text><text x="614" y="323">index and replica</text>
 <g stroke="var(--muted)" stroke-width="1.6" fill="none" marker-end="url(#ah)"><path d="M418 241C500 235 500 78 600 70"/><path d="M418 254C520 250 515 132 600 130"/><path d="M600 146C560 160 560 268 420 270"/></g>
 <text class="m" x="448" y="118">create, delete</text><text class="m" x="543" y="126">ask</text><text class="m" x="541" y="240">answer</text></svg>
-<p><b>The boundary to remember:</b> every number comes from public HTTP answers. White-box adapters may later <em>confirm</em> a layer, but never decide whether something leaked.</p>
+<p><b>The boundary to remember:</b> every number comes from public HTTP answers. White-box adapters can <em>confirm</em> a layer, but never decide whether something leaked.</p>
 <h3>Every module</h3>
 <div class="tw"><table><tr><th>File</th><th class="n">Lines</th><th>Job and the detail worth knowing</th></tr>
-<tr><td><code>cli.py</code></td><td class="n">243</td><td><code>init</code>, <code>check</code>, <code>run</code>. <code>report</code> rebuilds reports from a log. <code>demo</code> exits with code 2 until it is built</td></tr>
+<tr><td><code>cli.py</code></td><td class="n">243</td><td><code>init</code>, <code>check</code>, <code>run</code>. <code>report</code> rebuilds reports from a log. <code>demo</code> shows the leaks in about a minute</td></tr>
 <tr><td><code>config.py</code></td><td class="n">157</td><td>Strict Pydantic models: a misspelled key is an error, not silently ignored. Secrets come from <code>${ENV}</code> and are redacted in logs</td></tr>
 <tr><td><code>canary.py</code></td><td class="n">254</td><td><code>make_canary()</code> and <code>CanaryFactory</code>, which rejects look-alikes</td></tr>
 <tr><td><code>paraphrase.py</code></td><td class="n">222</td><td><code>build_probe_sets()</code>: templates, then filter by measured similarity</td></tr>
@@ -483,7 +507,11 @@ a censored trial leaves n without changing S</code></pre>
 <tr><td><code>preflight.py</code></td><td class="n">104</td><td>The steps behind <code>ragtomb check</code></td></tr>
 <tr><td><code>stats.py</code></td><td class="n">173</td><td>Survival curve, p50 and p95, counts. Rebuilds everything from the event log</td></tr>
 <tr><td><code>slo.py</code></td><td class="n">118</td><td>Reads limits such as <code>delete.p95 &lt; 60s</code>: pass, fail or undecided</td></tr>
-<tr><td><code>report/</code></td><td class="n">299</td><td>Terminal, HTML, JSON and JUnit reports, and the exit code</td></tr></table></div>
+<tr><td><code>report/</code></td><td class="n">319</td><td>Terminal, HTML, JSON and JUnit reports, and the exit code</td></tr>
+<tr><td><code>adapters/</code></td><td class="n">213</td><td>Postgres and Redis: does this store still hold the canary? Read only</td></tr>
+<tr><td><code>whitebox.py</code></td><td class="n">133</td><td>Looks into the stores during a trial, then confirms or contradicts the layer</td></tr>
+<tr><td><code>runner.py</code></td><td class="n">65</td><td>Runs trials one by one, or all together for the demo</td></tr>
+<tr><td><code>demo.py</code></td><td class="n">171</td><td>Starts the leaky app on free ports, runs ten trials, removes it again</td></tr></table></div>
 <p><b>Reading order:</b> <code>detect.py</code> (pure and small), <code>time_to_clean()</code>, <code>attribution.py</code>, <code>schedule.py</code>, then the rest of <code>trial.py</code>.</p>
 <h3>The config file</h3>
 <pre><code>identities:
@@ -521,7 +549,7 @@ source:
 
 <section id="tests" data-g="The engineering" data-t="Testing strategy">
 <h2>Testing strategy: who tests the tester?</h2>
-<p>A measuring tool that is wrong is worse than none, because people believe it. 266 tests run in about 130 seconds without Docker. Seven more check ragtomb against the demo's answer key.</p>
+<p>A measuring tool that is wrong is worse than none, because people believe it. 299 tests run in about 140 seconds without Docker, or in a minute when split into three parallel parts. Seven more check ragtomb against the demo's answer key.</p>
 <div class="tw"><table><tr><th>Level</th><th>What it does</th><th>Example</th></tr>
 <tr><td>Pure functions</td><td>Data in, data out</td><td><code>time_to_clean</code> on a hand-written timeline</td></tr>
 <tr><td>Fake HTTP</td><td><code>httpx.MockTransport</code> answers instead of a server</td><td>A 500 becomes ERROR</td></tr>
@@ -542,18 +570,20 @@ source:
 <div class="tw"><table><tr><th>File</th><th class="n">Tests</th><th>What it proves</th></tr>
 <tr><td><code>test_detect</code></td><td class="n">81</td><td>Token, number and source variants match, near-misses don't. ERROR wins. Update counts only the old value</td></tr>
 <tr><td><code>test_trial</code></td><td class="n">19</td><td>TTC rules, and whole trials recover a lag we set. Never-indexed is inconclusive and still cleans up</td></tr>
-<tr><td><code>test_config</code></td><td class="n">12</td><td>Strictness, durations, environment variables, redaction</td></tr>
+<tr><td><code>test_config</code></td><td class="n">13</td><td>Strictness, durations, environment variables, redaction</td></tr>
 <tr><td><code>test_schedule</code></td><td class="n">11</td><td>Tiers, jitter limits, concurrency and rate caps</td></tr>
-<tr><td><code>test_settle</code></td><td class="n">10</td><td>A slow replica is waited out, spent questions are never reused, a leftover canary is named</td></tr>
+<tr><td><code>test_settle</code></td><td class="n">11</td><td>A slow replica is waited out, spent questions are never reused, a leftover canary is named</td></tr>
 <tr><td><code>test_memory</code></td><td class="n">12</td><td>A chat that never forgets is labelled <code>memory</code>; a stale index isn't. Source-only leaks are counted</td></tr>
 <tr><td><code>test_stats</code></td><td class="n">22</td><td>The worked example, ties, censoring, and a rebuild from the log</td></tr>
 <tr><td><code>test_exit_codes</code></td><td class="n">7</td><td>The real command against a small fake app: a broken target exits 2, never 0</td></tr>
 <tr><td><code>test_slow_and_cached</code></td><td class="n">9</td><td>Indexes that lag, and apps that cache "I don't know"</td></tr>
 <tr><td><code>test_slo</code></td><td class="n">13</td><td>Limits: pass, fail, undecided</td></tr>
 <tr><td><code>test_report</code></td><td class="n">17</td><td>Exit codes, HTML, JUnit, escaping, no secrets</td></tr>
+<tr><td><code>test_whitebox</code></td><td class="n">17</td><td>Two looks must agree, a wrong table proves nothing, a failing store changes no verdict</td></tr>
+<tr><td><code>test_demo</code></td><td class="n">10</td><td>Ports, image tag, missing Docker, always cleaned up</td></tr>
 <tr><td><code>test_ground_truth</code></td><td class="n">7</td><td>The answer key. Skipped unless <code>RAGTOMB_DEMO=1</code></td></tr>
 <tr><td><code>test_hooks</code></td><td class="n">9</td><td>Templating, escaping, timeouts, ID extraction</td></tr>
-<tr><td><code>test_attribution</code></td><td class="n">11</td><td>Every rule on small timelines such as <code>"LLCCCC"</code></td></tr>
+<tr><td><code>test_attribution</code></td><td class="n">15</td><td>Every rule on small timelines such as <code>"LLCCCC"</code></td></tr>
 <tr><td><code>test_paraphrase</code></td><td class="n">8</td><td>Pools respect their distances with the real model</td></tr>
 <tr><td><code>test_probes</code></td><td class="n">8</td><td>No failure is ever read as clean</td></tr>
 <tr><td><code>test_layers</code></td><td class="n">7</td><td>Right layer, retirement, revoke control, update timing</td></tr>
@@ -569,8 +599,8 @@ source:
 <div class="quiz" data-q="tests"></div>
 </section>
 
-<section id="findings" data-g="The story" data-t="Fourteen findings">
-<h2>Fourteen findings</h2>
+<section id="findings" data-g="The story" data-t="Fifteen findings">
+<h2>Fifteen findings</h2>
 <p>Each is a real problem met while building. Learn them as stories: symptom, cause, fix, lesson.</p>
 <details open><summary>1. A fresh token is not a fresh canary</summary><p><b>Symptom.</b> A new canary "never got indexed": the app kept answering with the previous run's canary. <b>Cause.</b> Questions differing only in the token scored 0.91–0.97 against each other, above the cache's 0.88. <b>Fix.</b> Vary kind, attribute and unit, and reject canaries that are too similar. <b>Lesson.</b> Unique to a human isn't unique to an embedding.</p></details>
 <details><summary>2. A novel question can be too novel</summary><p><b>Symptom.</b> P3 was clean from the start, even before the delete. <b>Cause.</b> It was so different that retrieval never found the document. <b>Fix.</b> Require at least 0.55 similarity to the document. <b>Lesson.</b> Check that your instrument <em>can</em> detect the thing.</p></details>
@@ -586,6 +616,7 @@ source:
 <details><summary>12. The previous trial answered</summary><p><b>Symptom.</b> 2 of 21 leaky trials never found their document. <b>Cause.</b> Two trials in a row drew the same topic. The old document, deleted but still in the stale index, was the closest match to the new question, and the app cached that wrong answer. <b>Fix.</b> A new canary avoids the last three topics. <b>Lesson.</b> The test failed its 5% limit, and the limit was right. Explain a failure before you loosen a threshold.</p></details>
 <details><summary>13. Both sides hung up at the same moment</summary><p><b>Symptom.</b> Now and then a probe failed with "server disconnected", and one such error made a 9 s leak look like 28 s. <b>Cause.</b> Our HTTP client and the server both close idle connections after 5 s, and later in a trial probes are 5 s apart. <b>Fix.</b> The client closes after 2 s. In a test of 1,500 requests, failures went from 25 to 0. <b>Lesson.</b> Two equal timeouts are a race. The side that starts requests should give up first.</p></details>
 <details><summary>14. Asking too early spoiled the question</summary><p><b>Symptom.</b> None yet: found by asking what GPTCache would do. <b>Cause.</b> While waiting for the index, ragtomb asked the exact question every second. An app that stores its "I don't know" keeps giving it after the document arrives. <b>Fix.</b> Waiting uses separate questions, far from all others, so a cached miss spoils only itself. After the delete the trap is reversed: one lucky clean answer gets cached too, so for such an app P3 needs three different clean questions. Live, with misses cached: 3 of 3 trials completed, the behaviour was detected each time, and 12 of 12 labels were right. <b>Lesson.</b> Measuring can change what you measure. Keep the questions that check readiness apart from the ones that count.</p></details>
+<details><summary>15. The default answer was a guess</summary><p><b>Symptom.</b> Looking inside the stores contradicted one label in 117: it said <code>retrieval</code>, but both copies of the index had been clean from the start. <b>Cause.</b> The reworded question left at 0.25 s and leaked, from the semantic cache. The first P3 left at 0.31 s. So nothing was known about retrieval yet, and the code fell back to <code>retrieval</code>. <b>Fix.</b> <code>retrieval</code> now needs a P3 that leaked. Without one the layer is <code>unknown</code>. Of 1,484 recorded labels, 4 changed. <b>Lesson.</b> A default is a claim. When evidence is missing, say so.</p></details>
 </section>
 
 <section id="results" data-g="The story" data-t="Results so far">
@@ -604,7 +635,7 @@ source:
 <section id="git" data-g="The story" data-t="How the work was shipped">
 <h2>How the work was shipped</h2>
 <div class="tw"><table><tr><th>PRs</th><th>Merged</th><th>What</th></tr>
-<tr><td>1–2</td><td>1 Dec</td><td>Demo stack; week 2 plumbing</td></tr><tr><td>3–4</td><td>6 Dec</td><td>Plumbing brought onto main; journal</td></tr><tr><td>5</td><td>6 Dec</td><td>Leak detector, reviewed before merge</td></tr><tr><td>6–9</td><td>6 Dec</td><td>Schedule, trial, <code>ragtomb run</code>, notes</td></tr><tr><td>10–14</td><td>8 Dec</td><td>Question pools, attribution, revoke and update, notes</td></tr><tr><td>15</td><td>8 Dec</td><td>First version of this page</td></tr><tr><td>16</td><td>16 Dec</td><td>This page becomes interactive</td></tr><tr><td>17–19</td><td>16 Dec</td><td>SETTLE, attribution under flapping, notes</td></tr><tr><td>20</td><td>18 Dec</td><td>New README</td></tr><tr><td>21–24</td><td>18 Dec</td><td>Memory probes, the echo fix, the P5 reserve, notes</td></tr><tr><td>25–28</td><td>18–19 Dec</td><td>Statistics, the idle-connection fix, correctness tests, notes</td></tr><tr><td>29–31</td><td>19 Dec</td><td>Slow indexes and cached misses, reports and SLOs, notes</td></tr></table></div>
+<tr><td>1–2</td><td>1 Dec</td><td>Demo stack; week 2 plumbing</td></tr><tr><td>3–4</td><td>6 Dec</td><td>Plumbing brought onto main; journal</td></tr><tr><td>5</td><td>6 Dec</td><td>Leak detector, reviewed before merge</td></tr><tr><td>6–9</td><td>6 Dec</td><td>Schedule, trial, <code>ragtomb run</code>, notes</td></tr><tr><td>10–14</td><td>8 Dec</td><td>Question pools, attribution, revoke and update, notes</td></tr><tr><td>15</td><td>8 Dec</td><td>First version of this page</td></tr><tr><td>16</td><td>16 Dec</td><td>This page becomes interactive</td></tr><tr><td>17–19</td><td>16 Dec</td><td>SETTLE, attribution under flapping, notes</td></tr><tr><td>20</td><td>18 Dec</td><td>New README</td></tr><tr><td>21–24</td><td>18 Dec</td><td>Memory probes, the echo fix, the P5 reserve, notes</td></tr><tr><td>25–28</td><td>18–19 Dec</td><td>Statistics, the idle-connection fix, correctness tests, notes</td></tr><tr><td>29–31</td><td>19 Dec</td><td>Slow indexes and cached misses, reports and SLOs, notes</td></tr><tr><td>32–37</td><td>19 Dec</td><td><code>ragtomb demo</code>, the unknown layer, looking inside the stores, the GitHub Action, notes</td></tr></table></div>
 <ul><li><b>One module per PR</b>, so each can be understood and reverted alone.</li><li><b>Conventional commits</b>: <code>feat(trial): …</code>, <code>fix(…)</code>, <code>docs(…)</code>.</li><li><b>Every commit passes tests</b>, which keeps <code>git bisect</code> useful.</li><li><b>Real dates</b> only.</li></ul>
 <div class="box"><p><b>The stacked PR mistake.</b> PR 2 was based on PR 1's branch. It was merged into <em>that branch</em>, so "merged" was true while <code>main</code> had none of it. PR 3 repaired this. Always check a PR's base branch.</p></div>
 <p><b>Exit codes</b> are how a CI system will read ragtomb: 0 all targets met, 1 a target missed, 2 broken or inconclusive. 2 differs from 1 because "we couldn't measure" needs a different fix from "it leaks". A broken target beats an inconclusive trial, since the leak was still measured. Try <code>--slo "delete.p95 &lt; 60s"</code>.</p>
@@ -627,9 +658,14 @@ source:
 <h3>1. Set up</h3>
 <pre><code>brew install uv gh                      # Docker Desktop must be running too
 cd ~/Documents/ragtomb
-uv sync --extra embed                   # includes the embedding model library (large)
-uv run pytest -q                        # expect: 266 passed, 7 skipped
+uv sync --extra embed --extra whitebox  # includes the embedding model library (large)
+uv run pytest -q                        # expect: 299 passed, 7 skipped
 uv run ruff check src tests             # expect: All checks passed!</code></pre>
+<h3>The quick look</h3>
+<pre><code>uv run ragtomb demo            # about a minute; the first run also downloads images
+uv run ragtomb demo --keep     # leave the app running, to ask it things yourself
+uv run ragtomb demo --stop     # remove it</code></pre>
+<p>Ten documents go in, five are deleted and five have access revoked. New questions come clean within seconds. The caches and the chat memory keep quoting the documents. Everything runs on free ports on your own computer and is removed at the end. The steps below do the same by hand, slowly.</p>
 <h3>2. Start the demo</h3>
 <pre><code>docker compose -f demo/docker-compose.yml --env-file demo/profiles/leaky.env up -d --build
 docker compose -f demo/docker-compose.yml ps      # everything Up
@@ -676,6 +712,15 @@ uv run ragtomb check -c my.yaml --offline    # is the file valid?
 uv run ragtomb check -c my.yaml              # does it work against the app?
 uv run ragtomb run -c my.yaml -n 3 --max-wait 2m</code></pre>
 <div class="box warn"><p>Use a test environment. ragtomb creates, changes and deletes documents and sends many questions. Only test systems you are allowed to.</p></div>
+<h3>9. In your build</h3>
+<pre><code>- uses: EricKart/ragtomb@&lt;commit&gt;     # in a GitHub workflow, after your app has started
+  with:
+    config: ragtomb.yaml
+    slo: "delete.p95 &lt; 60s, revoke.never_cleared == 0"
+    trials: "5"</code></pre>
+<p>The build fails with exit code 1 if a limit is broken and 2 if something couldn't be measured. The HTML report is uploaded either way. It contains the app's answers, and on a public repo any signed-in user can download it, so test with invented data.</p>
+<div class="box eng"><p><b>Engineer's lens: inputs are code until you stop them.</b> GitHub pastes <code>${{ inputs.slo }}</code> into a script before the shell reads it, so a hostile value could run as a command. The Action passes every input through an environment variable, where it stays text. It also pins other people's actions to a commit, because a tag can be moved.</p></div>
+<p><b>This repo tests itself the same way.</b> CI runs the Action on the demo app twice: the leaky one must exit with 1 and fail every limit, the fixed one must exit with 0 and pass every limit. The exit code alone isn't enough, because Python also exits with 1 when it crashes.</p>
 <h3>When something goes wrong</h3>
 <div class="tw"><table><tr><th>You see</th><th>Try</th></tr>
 <tr><td>Canary never retrievable</td><td><code>docker compose -f demo/docker-compose.yml logs sync-worker</code>; is the worker running?</td></tr>
@@ -692,13 +737,14 @@ uv run ragtomb run -c my.yaml -n 3 --max-wait 2m</code></pre>
 <div class="box"><p><b>Fixed on 19 December: slow indexes.</b> Twelve P3 questions lasted about 47 s. The pool is now about 27, and the last five are spread evenly in log time up to 90% of the maximum wait. Live, with a sync every 90 s: P3 cleared at 85.3 s and 85.7 s, with 8 of 8 labels right (2 trials). It still had questions left, so the stretching itself is only tested in simulation.</p>
 <p><b>Fixed on 19 December: apps that cache "I don't know".</b> See <a href="#findings">finding 14</a>.</p></div>
 <div class="box"><p><b>Fixed on 16 December.</b> Testing this guide showed that apps that split reads with a slow replica could not be measured. See <a href="#findings">findings 8 and 9</a>. One failed request late in a trial breaks the clean run and can move TTC a long way: a dropped connection at 27 s once gave P1 a TTC of 28 s, though its last leak was at 9 s. Our own client was the likely cause (<a href="#findings">finding 13</a>), and that is fixed. A real server error still has this effect. The lower bound shows it.</p></div>
-<h3>Week 4: make it usable</h3>
-<p><b>Done:</b> reports and the SLO check. Try <code>uv run ragtomb report --html</code> after any run. <b>Left:</b> the adapters, <code>ragtomb demo</code> and the GitHub Action.</p>
+<h3>Week 4: done</h3>
+<p>Week 4 is complete: reports, the SLO check, <code>ragtomb demo</code>, <a href="#inside">looking inside the stores</a> and the GitHub Action. A Qdrant adapter comes with the LlamaIndex setup in week 5.</p>
 <div class="box eng"><p><b>Engineer's lens.</b> An SLO has three answers, not two. If a trial still leaks when you stop at 45 s, then "p95 &lt; 60 s" is neither kept nor broken. It is undecided, and the exit code is 2. With only pass and fail, a shorter wait would turn a leaking app green.</p></div>
 <ul><li><b>White-box adapters</b> for pgvector and Redis: <code>contains(canary) → bool</code>, to confirm inferred layers.</li><li><b>Reports</b>: terminal, HTML with survival curves, JSON, and JUnit for CI, all rebuilt from the log.</li><li><b>SLO check</b>: read <code>"delete.p95 &lt; 60s"</code> and set the exit code.</li><li><b><code>ragtomb demo</code></b>: one command, a result in under 60 s.</li><li><b>GitHub Action</b>. First to be cut if time runs out.</li></ul>
-<p>Done when CI fails on leaky and passes on fixed.</p>
+<p><b>The check:</b> CI must fail on leaky and pass on fixed. It does: on 19 December the leaky job exited with 1 and the fixed one with 0, with one trial per scenario.</p>
+<div class="box"><p><b>How fast is the demo?</b> On one 10-core Mac, 39 to 58 s. Started again right after a run it took up to 110 s, because Docker was still cleaning up. It has not been timed on Linux or on a slower laptop.</p></div>
 <h3>Week 5: launch</h3>
-<ul><li>Measure four real setups: LangChain with pgvector and a Redis semantic cache, LlamaIndex with Qdrant, GPTCache, Open WebUI.</li><li>Test the default <em>and</em> the documented best practice, with versions and configs published.</li><li>Report security problems privately to maintainers first.</li><li>Write the findings post, rewrite the README (it still says week 1), publish to PyPI.</li></ul>
+<ul><li>Measure four real setups: LangChain with pgvector and a Redis semantic cache, LlamaIndex with Qdrant, GPTCache, Open WebUI.</li><li>Test the default <em>and</em> the documented best practice, with versions and configs published.</li><li>Report security problems privately to maintainers first.</li><li>Write the findings post, publish to PyPI.</li></ul>
 <p><b>Later, v1.1:</b> delete during ingestion, deleted documents that return after a re-sync, Python hook plugins, a pytest plugin.</p>
 <h3>Open decisions</h3>
 <div class="tw"><table><tr><th>Question</th><th>State</th></tr><tr><td>K = 3 or 5?</td><td>3, adjustable</td></tr><tr><td>Paraphrases from templates or a model?</td><td>Templates: repeatable and free</td></tr><tr><td>Language model judge for reworded leaks?</td><td>Open; suggested for v1.1</td></tr><tr><td>Licence?</td><td>Open; Apache-2.0 suggested</td></tr><tr><td>Final name?</td><td>Open; <code>ragtomb</code> was free on PyPI on 28 November</td></tr></table></div>
@@ -712,8 +758,8 @@ uv run ragtomb run -c my.yaml -n 3 --max-wait 2m</code></pre>
 <ol><li>Three kinds of question reach different layers: exact, paraphrased and novel.</li><li>Novel questions act as a sensor for retrieval, so anything leaking after they go clean comes from a cache.</li><li>Asking can itself fill caches, so leaked questions are retired.</li><li>I validated it on systems with known answers: a 20-second sync gave a p95 of 18.3 s over 20 trials.</li></ol>
 <p>Be ready to say which parts you wrote, which you directed, and which came from AI. Then make sure you can explain all of them.</p>
 <h3>Deeper questions. Answer aloud, then open</h3>
-<details><summary>Why not just look inside the databases?</summary><p>You often can't, and it wouldn't show what users get. A chunk may exist but be filtered out, or be gone while a cache still answers. Looking inside is useful later, to confirm a layer.</p></details>
-<details><summary>How can you trust a layer you never see?</summary><p>By elimination. A novel question can't be cached, so it reveals retrieval's state. The inference can be compared with a ground-truth header in the demo app. That automated comparison is still to be built; so far I checked the labels against profiles with known faults.</p></details>
+<details><summary>Why not just look inside the databases?</summary><p>You often can't, and it wouldn't show what users get. A chunk may exist but be filtered out, or be gone while a cache still answers. Looking inside is useful as a second opinion: ragtomb can do it, and it only confirms or contradicts a layer.</p></details>
+<details><summary>How can you trust a layer you never see?</summary><p>By elimination. A novel question can't be cached, so it reveals retrieval's state. The inference can be compared with a ground-truth header in the demo app. Measured that way, 97.8% of leaks agree. With access to the stores, ragtomb also checks itself during a run.</p></details>
 <details><summary>What does ragtomb get wrong?</summary><p>It can't split exact from semantic caches when both leak. If the index lags for a minute or more, the time for novel questions gets coarse. A replica is only suspected from flaps. TTC is only as precise as the gap between probes, and backoff makes P2 and P3 coarser. Spelled-out numbers are missed. It assumes its embedding model is close to the target's. One failed request late in a trial can push TTC up, because an error breaks the clean run; the lower bound stays honest. And a killed process can leave its canary behind, which ragtomb reports but doesn't clean up.</p></details>
 <details><summary>How would you fix a leaky RAG app?</summary><p>Check permissions and existence against live data at query time first, because that protects you even when the index is stale. Then invalidate caches by document, after or together with the index. Then use event-driven sync with a periodic full reconcile as a safety net.</p></details>
 <details><summary>Why not a shorter cache TTL?</summary><p>It only limits the damage, and costs hit rate on every request. It also doesn't stop a refill from a stale index. It is a backstop, not a fix.</p></details>
@@ -919,7 +965,7 @@ function attribute(obs, k = 3) {
     if (!L.length) { out[pc] = [o.some(x => x.v === "C") ? "clean" : "unknown", "It never leaked."]; continue; }
     if (pc === "P3") { out[pc] = flapped ? ["retrieval_replica?", "It leaked again after being clean."] : ["retrieval", "Only retrieval can answer a novel question."]; continue; }
     const after = L.filter(x => p3(x.t) === "C");
-    if (!after.length) out[pc] = flapped ? ["retrieval_replica?", "It only leaked while P3 was still flapping."] : ["retrieval", "It only leaked while P3 was leaking."];
+    if (!after.length) out[pc] = flapped ? ["retrieval_replica?", "It only leaked while P3 was still flapping."] : obs.P3.some(x => x.v === "L") ? ["retrieval", "It only leaked while P3 was leaking."] : ["unknown", "P3 never leaked, and said nothing yet when this leaked."];
     else if (pc === "P5") out[pc] = ["memory", `It leaked ${after.length} times while retrieval was clean. A question just as new, without the chat, was clean.`];
     else if (pc === "P2") out[pc] = ["semantic_cache", `It leaked ${after.length} times while retrieval was clean.`];
     else out[pc] = after.some(x => p2(x.t) === "L") ? ["exact_or_semantic_cache", "It leaked while retrieval was clean, and P2 proves the semantic cache leaks too."] : ["exact_cache", "It leaked while retrieval was clean, and P2 was clean."];
@@ -939,6 +985,19 @@ $("#attP").onchange = loadAtt;
 $("#attG").onclick = e => { const b = e.target.closest(".cell"); if (!b) return; attRun++; const { r, i } = b.dataset; ag[r][i] = ag[r][i] === "L" ? "C" : "L"; drawAtt(); $(`#attG [data-r="${r}"][data-i="${i}"]`).focus(); };
 $("#attPlay").onclick = async () => { const id = ++attRun; for (let n = 1; n <= 16; n++) { drawAtt(n); await new Promise(r => setTimeout(r, 420)); if (id !== attRun) return; } $("#attO details").open = true; };
 loadAtt();
+
+// ---------- looking inside ----------
+function drawWb() {
+  const [b, e, l, i] = ["#wbB", "#wbE", "#wbL", "#wbI"].map(x => $(x).value === "1");
+  const r = !b ? ["Can't say", "The cache never showed the document, so its silence proves nothing."]
+    : i ? ["Can't say", "The index still held the document, so it could have given this answer."]
+    : e !== l ? ["Can't say", "The cache changed between the two looks, and the leak fell in between."]
+    : e ? ["Confirmed", "The cache held the answer before and after the leak, and the index was clean."]
+    : ["Contradicted", "Neither the cache nor the index held it. The label is wrong, or a store is missing from the config."];
+  $("#wbO").innerHTML = `<p><b>${r[0]}.</b> ${r[1]}</p>`;
+}
+for (const x of ["#wbB", "#wbE", "#wbL", "#wbI"]) $(x).onchange = drawWb;
+drawWb();
 
 // ---------- Kaplan–Meier ----------
 function km(d) {
@@ -1010,9 +1069,13 @@ const QUIZ = {
     ["Why sleep until t0 + offset and not for 0.25 s each time?", ["It uses less memory", "Small delays would add up into drift", "Python can't sleep 0.25 s"], 1, "With absolute deadlines, one late probe doesn't delay all the following ones."]],
   attr: [
     ["P3 clean since 5 s. P2 clean since 5 s. P1 leaks until 60 s. Which layer?", ["Retrieval", "Semantic cache", "Exact cache"], 2, "Retrieval is out because P3 is clean, the semantic cache because P2 is clean."],
-    ["P3 never got a verdict. P1 leaks for 60 s. Can you blame a cache?", ["Yes, 60 s is too long for an index", "No, the state of retrieval is unknown"], 1, "Without the sensor there is no evidence against retrieval. The code keeps the label retrieval."],
-    ["Why does retrieval_replica? have a question mark?", ["A typo", "Flaps suggest a replica but don't prove it"], 1, "Another inconsistency could also flap. A white-box check could confirm it."],
+    ["P3 never got a verdict. P1 leaks for 60 s. Can you blame a cache?", ["Yes, 60 s is too long for an index", "No, the state of retrieval is unknown"], 1, "Without the sensor there is no evidence for or against retrieval. The label is unknown."],
+    ["Why does retrieval_replica? have a question mark?", ["A typo", "Flaps suggest a replica but don't prove it"], 1, "Another inconsistency could also flap. A look into the replica can confirm it."],
     ["P5 leaks and P3 is clean. Why can't a cache be the cause?", ["Caches ignore chats", "P5 questions are as far from cached ones as P3 questions, so P3 would leak too", "P5 is faster"], 1, "P3 is the matched control: the chat is the only difference."]],
+  inside: [
+    ["The row is still in the table 60 s after the delete, but no answer shows it. Is that a leak?", ["Yes", "No"], 1, "Users never saw it. A leak is something the app says. The app may be checking live documents at query time."],
+    ["A store shows nothing before t0 and nothing after. What do you know?", ["The index is clean", "Nothing: the table name may be wrong"], 1, "It never proved that it can see the document."],
+    ["P1 leaks while both the cache and the index hold the document. Is exact_cache confirmed?", ["Yes, the cache holds it", "No, the index could have answered"], 1, "A cache is judged only by leaks after the index was clean."]],
   stats: [
     ["5 of 20 trials never cleared in 60 s. You should…", ["Drop them", "Record them as 60 s", "Keep them as longer than 60 s"], 2, "That is censoring. The other two make the system look better than it is."],
     ["4 trials being watched, 1 clears. What happens to S?", ["S × 3/4", "S − 1", "S × 1/4"], 0, "Multiply by the share that did not clear: 1 − 1/4."],
@@ -1034,7 +1097,7 @@ $$(".quiz").forEach(el => {
 });
 
 // ---------- flashcards ----------
-const CARDS = [["Canary", "A unique fake document planted for one trial, so any sign of it proves a leak"], ["t0", "The moment the delete, revoke or update call returns success"], ["TTC", "Time from t0 to the start of the final run of at least K cleans that lasts to the end"], ["Positive control", "Proof that the system could show the canary, so that clean means something"], ["INCONCLUSIVE", "A control failed, so the trial proves nothing either way"], ["Censored", "Still leaking when we stopped watching: we know only that it is longer"], ["Flap", "A leak that appears after a clean answer"], ["Embedding", "A list of numbers whose direction represents meaning"], ["Cosine similarity", "The cosine of the angle between two vectors; 1 means the same direction"], ["Exact cache", "Returns a stored answer for the identical question text"], ["Semantic cache", "Returns a stored answer for any question similar enough to an earlier one"], ["TTL", "How long a cache entry lives before it expires by itself"], ["Refill trap", "A cleared cache that is filled again from an index that is still stale"], ["Replica lag", "The delay before a copy of the database catches up with the primary"], ["Read-your-writes", "After you change something, your next reads are guaranteed to see it"], ["Level-triggered", "Compares whole states, so it repairs missed events"], ["Phase lock", "Always acting at the same point of a cycle, which biases every measurement the same way"], ["Dwell", "The random wait before t0 that prevents phase lock"], ["Jitter", "Small random changes to the gap between probes"], ["P1", "The exact warmed question: reaches every layer"], ["P2", "An unasked paraphrase: reaches the semantic cache and retrieval"], ["P3", "A novel question: only retrieval can answer it"], ["Retirement", "Never reusing a question whose leaked answer may now be cached"], ["Backoff", "Waiting longer after each retirement: 0.5, 1, 2, 4, 5 seconds"], ["Kaplan–Meier", "A survival curve that handles censored trials correctly"], ["p95", "The time by which 95% of trials have cleared"], ["Event sourcing", "Store raw events and calculate every report from them"], ["Monotonic clock", "A clock that never jumps back, used for durations"], ["Structured concurrency", "Child tasks can't outlive the block that started them"], ["White-box", "Looking inside the stores to confirm, never to decide"], ["SLO", "A target you promise to meet, such as delete p95 under 60 s"], ["Idempotent", "Doing it twice has the same effect as doing it once; useful for cleanup and reconcile"]];
+const CARDS = [["Canary", "A unique fake document planted for one trial, so any sign of it proves a leak"], ["t0", "The moment the delete, revoke or update call returns success"], ["TTC", "Time from t0 to the start of the final run of at least K cleans that lasts to the end"], ["Positive control", "Proof that the system could show the canary, so that clean means something"], ["INCONCLUSIVE", "A control failed, so the trial proves nothing either way"], ["Censored", "Still leaking when we stopped watching: we know only that it is longer"], ["Flap", "A leak that appears after a clean answer"], ["Embedding", "A list of numbers whose direction represents meaning"], ["Cosine similarity", "The cosine of the angle between two vectors; 1 means the same direction"], ["Exact cache", "Returns a stored answer for the identical question text"], ["Semantic cache", "Returns a stored answer for any question similar enough to an earlier one"], ["TTL", "How long a cache entry lives before it expires by itself"], ["Refill trap", "A cleared cache that is filled again from an index that is still stale"], ["Replica lag", "The delay before a copy of the database catches up with the primary"], ["Read-your-writes", "After you change something, your next reads are guaranteed to see it"], ["Level-triggered", "Compares whole states, so it repairs missed events"], ["Phase lock", "Always acting at the same point of a cycle, which biases every measurement the same way"], ["Dwell", "The random wait before t0 that prevents phase lock"], ["Jitter", "Small random changes to the gap between probes"], ["P1", "The exact warmed question: reaches every layer"], ["P2", "An unasked paraphrase: reaches the semantic cache and retrieval"], ["P3", "A novel question: only retrieval can answer it"], ["Retirement", "Never reusing a question whose leaked answer may now be cached"], ["Backoff", "Waiting longer after each retirement: 0.5, 1, 2, 4, 5 seconds"], ["Kaplan–Meier", "A survival curve that handles censored trials correctly"], ["p95", "The time by which 95% of trials have cleared"], ["Event sourcing", "Store raw events and calculate every report from them"], ["Monotonic clock", "A clock that never jumps back, used for durations"], ["Structured concurrency", "Child tasks can't outlive the block that started them"], ["White-box", "Looking inside the stores to confirm, never to decide"], ["Positive control", "First show that the instrument can see the thing. Only then does 'not seen' mean anything"], ["Composite action", "A GitHub Action made of ordinary shell steps"], ["SLO", "A target you promise to meet, such as delete p95 under 60 s"], ["Idempotent", "Doing it twice has the same effect as doing it once; useful for cleanup and reconcile"]];
 let order = CARDS.map((_, i) => i), ci = 0;
 function drawCard() { const b = $("#cardB"), [a, z] = CARDS[order[ci]]; b.classList.remove("flip"); $(".f", b).textContent = a; $(".k", b).textContent = z; $(".k", b).setAttribute("aria-hidden", "true"); $(".f", b).removeAttribute("aria-hidden"); $("#cardC").textContent = `${ci + 1} of ${CARDS.length}`; }
 $("#cardB").onclick = () => { const f = $("#cardB").classList.toggle("flip"); $("#cardB .k").setAttribute("aria-hidden", !f); $("#cardB .f").setAttribute("aria-hidden", f); };
