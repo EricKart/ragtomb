@@ -18,6 +18,8 @@ These notes explain what we are building, why each piece exists, and the concept
 | 9 | [09-timing-engine.md](09-timing-engine.md) | The trial state machine, probe schedule, exact TTC rules, how findings 3, 4 and 8 were resolved, and `ragtomb run` |
 | ★ | [ragtomb-handbook.html](ragtomb-handbook.html) | **Start here.** The interactive bible: every concept from zero with labs, quizzes and flashcards, a recorded real run, all modules and tests, a hands-on guide, and what is left. Open it in a browser |
 | 10 | [10-paraphrases-and-attribution.md](10-paraphrases-and-attribution.md) | P2/P3 question pools, when to retire a question, black-box layer attribution, revoke and update, memory probes |
+| 11 | [11-statistics.md](11-statistics.md) | Censoring, Kaplan–Meier, p50 and p95, and the side door through which slow trials nearly vanished |
+| 12 | [12-correctness-tests.md](12-correctness-tests.md) | How we know ragtomb is right: the demo's answer key, what was measured, and what it doesn't prove |
 | — | [JOURNAL.md](JOURNAL.md) | Dated log of everything we did and decided, and why. Start here to catch up |
 
 ## How to use these notes
@@ -32,6 +34,6 @@ These notes explain what we are building, why each piece exists, and the concept
 |---|---|---|
 | 1: design doc, skeleton, leaky demo stack | **Done** 30 Nov: `week1_check.sh` passes 3/3 (after 3 fixes) | [01-week1-walkthrough.md](01-week1-walkthrough.md) |
 | 2: canary, leak detector, trial state machine, timing | **Done** 6 Dec: 20 trials, P1 p95 18.3 s (< 21 s) | [09-timing-engine.md](09-timing-engine.md) |
-| 3: paraphrases, P4/P5, attribution, statistics, S2, S3 | In progress. P2/P3 pools, attribution, revoke, update done; P5 and P4 done; `stats.py` and correctness tests open | [10-paraphrases-and-attribution.md](10-paraphrases-and-attribution.md) |
+| 3: paraphrases, P4/P5, attribution, statistics, S2, S3 | **Done** 19 Dec: 97.8% of leaks match the answer key, no false alarms | [10](10-paraphrases-and-attribution.md), [11](11-statistics.md), [12](12-correctness-tests.md) |
 | 4: white-box adapters, reports, SLO exit codes, `ragtomb demo` | Not started | — |
 | 5: launch targets, findings post, PyPI | Not started | — |

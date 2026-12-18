@@ -92,7 +92,7 @@ latest P3 verdict at time *t* says whether retrieval was still leaking at *t*.
 
 Every label is **inferred (black-box)**. The demo's `X-Served-By` header is the ground truth to check
 these against; `CONSISTENT_WITH` in `attribution.py` maps each label to the header values that agree
-with it. Those correctness tests are yours to write.
+with it, in `tests/test_ground_truth.py` (note [12](12-correctness-tests.md)).
 
 **Finding 9: one CLEAN is not proof (16 Dec).** With reads split between a clean primary and a stale
 replica, P3 gets lucky CLEANs. The first version trusted the latest P3 verdict, so a system with *no
@@ -123,8 +123,8 @@ combine timelines, ask *what each observation is evidence of*, not just *what it
 uv run ragtomb run -c examples/demo.ragtomb.yaml -n 2 --max-wait 60s --dwell 5
 ```
 Runs every scenario that has a hook in the config. One line per trial with P1, P2 and P3, each with
-TTC and inferred layer, plus `bob-control` (revoke) and `new-value` (update). Then a naive summary per
-scenario and class. Proper Kaplan–Meier with censoring is `stats.py`.
+TTC and inferred layer, plus `bob-control` (revoke) and `new-value` (update). Then a summary per
+scenario and class from `stats.py` (note [11](11-statistics.md)).
 
 ## Live check (6–8 Dec): all three demo profiles
 
@@ -192,7 +192,7 @@ remembered answers carry their old sources too. So P4 never sets a label.
 | fixed | 6 | clean | clean | clean | clean |
 
 All 20 trials completed, and every label agreed with the demo's `X-Served-By` header. That header was
-recorded with a throwaway script; the repeatable check is still the correctness tests.
+recorded with a throwaway script; the repeatable check is note [12](12-correctness-tests.md).
 
 - **The first row is the point of P5.** Without it, ragtomb would have called this app clean after 14 s.
 - **Why does update show no memory leak?** The demo uses memory only when the old turn matches better than

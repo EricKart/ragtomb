@@ -6,7 +6,7 @@ When a company deletes a file or removes someone's access, its RAG assistant can
 
 It tests an app from the outside, over HTTP. It needs the address where you ask questions, plus a way to create, delete and change access to a test document.
 
-`Python 3.12` · `194 tests` · `FastAPI` · `Postgres + pgvector` · `Redis` · `Docker`
+`Python 3.12` · `223 tests` · `FastAPI` · `Postgres + pgvector` · `Redis` · `Docker`
 
 > **Status:** in progress. Delete, revoke and update tests work today. Reports, pass/fail limits for CI and tests on popular RAG stacks are [not built yet](#status).
 
@@ -97,14 +97,14 @@ So far it has only been run against the demo app.
 | Part | State |
 |---|---|
 | Delete, revoke and update tests | Working |
-| Naming the layer from outside | Working; a full accuracy check against the demo's ground truth is still to do |
+| Naming the layer from outside | Working; matches the demo's own record for 97.8% of leaks |
 | Apps that read from a slow replica | Working |
 | Conversation memory leaks, for apps that accept a session ID | Working |
-| Survival statistics and p95 with uncleared trials included | Next |
+| Survival statistics and p95 with uncleared trials included | Working |
 | HTML and JUnit reports, pass/fail limits for CI | Planned |
 | Published results for LangChain, LlamaIndex, GPTCache and Open WebUI | Planned |
 
-**Known limits:** one failed request late in a trial can make the reported time longer than the real leak. If the search index stays stale for about a minute or more, ragtomb can run out of new questions and then can't name the layer.
+**Known limits:** a server error late in a trial can make the reported time longer than the real leak; the lower bound in the summary shows it. Apps that cache "I don't know" answers can't be tested yet. If the search index stays stale for about a minute or more, ragtomb can run out of new questions and then can't name the layer.
 
 ## Read more
 
@@ -113,6 +113,6 @@ So far it has only been run against the demo app.
 - [How the timing works](learning/09-timing-engine.md)
 - [Related projects](learning/07-landscape-and-positioning.md), including Afterimage, zt-ragbench and ForgetCheck. They study leaks in their own test setups; ragtomb is built to measure yours.
 
-Run the tests with `uv run pytest`.
+Run the tests with `uv run pytest`. To check ragtomb against the demo app's own record, use `RAGTOMB_DEMO=1 uv run pytest tests/test_ground_truth.py` (needs Docker, about 80 minutes).
 
 Built by [Aryan Tripathi](https://www.arytripathi.com).

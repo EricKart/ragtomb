@@ -139,24 +139,35 @@ A new search found more related work than the original 17 repos. Details in [07]
 - **New known gap:** if an index lags for about a minute or more, P3 runs out of questions (12 last about 47 s), so no layer can be named. Fix before testing real stacks in week 5.
 - Tests: 174 → 194.
 
+## 18–19 Dec · Statistics, the answer key, and the end of week 3
+
+- `stats.py` and the correctness tests are done (PRs #25–#28, each reviewed before merging).
+- **`stats.py`** ([11](11-statistics.md)): Kaplan–Meier, so a trial that never clears counts as "longer than we watched". The review caught trials that ran out of questions while leaking being dropped, which hid the slowest ones.
+- **Correctness tests** ([12](12-correctness-tests.md)): 97.8% of leaks match the demo's header (95% needed), 84 of 84 labels are right, 0 false alarms in 60 trials, and a 20 s sync gives p95 16.4 s.
+- **Finding 12:** two trials in a row on the same topic, and the old document answered for the new one. It came from a failed test whose limit we did *not* loosen.
+- **Finding 13:** our HTTP client and the server both hung up after 5 s. That race is the likely cause of the "28 s instead of 9 s" result of 16 Dec.
+- **New known gap:** an app that caches "I don't know" would make every trial inconclusive. Check GPTCache before week 5.
+- Tests: 194 → 223, plus 5 opt-in tests against the demo.
+
 ---
 
 ## Where we are vs the whole project
 
-| Part | Who | Status (18 Dec) |
-|---|---|---|
-| Design doc, demo stack, week 1 check | AI | ✅ done |
-| Config, CLI shell, canary, hooks, probes, events, `check` | AI | ✅ done (~1,070 lines of code, 36 tests) |
-| `detect.py` | AI (at your request) | ✅ done, 72 tests |
-| `schedule.py`, `trial.py` | AI (at your request) | ✅ done; week 2 check passed |
-| `ragtomb run` (delete, revoke, update) | AI | ✅ done |
-| P2/P3 pools, attribution, S2 revoke, S3 update | AI (at your request) | ✅ done, live-checked on 3 profiles |
-| SETTLE and flapping-safe attribution (slow replicas) | AI | ✅ done, 19 live trials |
-| P4, P5 memory probes | AI | ✅ done, 26 live trials |
-| P3 for slow indexes (a minute or more) | AI | ⬜ before week 5 |
-| `stats.py` (survival curve, p50/p95) | you | ⬜ week 3 |
-| Correctness tests vs `X-Served-By` | you | ⬜ week 3 |
-| White-box adapters, HTML/JUnit report, SLO exit codes, GitHub Action, `ragtomb demo` | AI | ⬜ week 4 |
-| Run 4 real stacks, findings post, README, PyPI | together | ⬜ week 5 |
+| Part | Status (19 Dec) |
+|---|---|
+| Design doc, demo stack, week 1 check | ✅ done |
+| Config, CLI shell, canary, hooks, probes, events, `check` | ✅ done (~1,070 lines of code, 36 tests) |
+| `detect.py` | ✅ done, 72 tests |
+| `schedule.py`, `trial.py` | ✅ done; week 2 check passed |
+| `ragtomb run` (delete, revoke, update) | ✅ done |
+| P2/P3 pools, attribution, S2 revoke, S3 update | ✅ done, live-checked on 3 profiles |
+| SETTLE and flapping-safe attribution (slow replicas) | ✅ done, 19 live trials |
+| P4, P5 memory probes | ✅ done, 26 live trials |
+| P3 for slow indexes (a minute or more) | ⬜ before week 5 |
+| `stats.py` (survival curve, p50/p95) | ✅ done |
+| Correctness tests vs `X-Served-By` | ✅ done, 97.8% |
+| Apps that cache "I don't know" | ⬜ before week 5 |
+| White-box adapters, HTML/JUnit report, SLO exit codes, GitHub Action, `ragtomb demo` | ⬜ week 4 |
+| Run 4 real stacks, findings post, README, PyPI | ⬜ week 5 |
 
-Rough remaining size: ~2,000–2,500 more lines of code (about 600–900 of them yours), plus tests, and roughly 4 weeks part-time. The hardest part isn't the volume: it's making the measurements correct, and that's the part you own.
+Weeks 1–3 are done. Left: week 4 (reports, SLO exit codes, white-box adapters, `ragtomb demo`, GitHub Action), the two gaps marked "before week 5", and week 5 (four real stacks, the findings post, PyPI).
