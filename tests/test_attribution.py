@@ -2,7 +2,19 @@
 
 from __future__ import annotations
 
-from ragtomb.attribution import CLEAN, EITHER, EXACT, REPLICA, RETRIEVAL, SEMANTIC, UNKNOWN, TObs, attribute
+from ragtomb.attribution import (
+    CLEAN,
+    EITHER,
+    EXACT,
+    MEM_OR_SEM,
+    MEMORY,
+    REPLICA,
+    RETRIEVAL,
+    SEMANTIC,
+    UNKNOWN,
+    TObs,
+    attribute,
+)
 
 
 def tl(spec: str, step: float = 1.0) -> list[TObs]:
@@ -92,3 +104,31 @@ def test_a_failed_first_p3_is_no_evidence():
 def test_without_any_p3_verdict_the_layer_is_unknown():
     for p3 in ([], [TObs(0.1, "ERROR"), TObs(1.0, "ERROR")]):
         assert attribute({"P1": tl("LLL"), "P3": p3})["P1"] == UNKNOWN
+
+
+def un(spec: str) -> list[TObs]:
+    """Like tl(), but every LEAK is uncited: its sources no longer name the document."""
+    return [TObs(x.t, x.verdict, uncited=x.verdict == "LEAK") for x in tl(spec)]
+
+
+def test_a_new_question_answered_without_the_document_is_a_semantic_cache():
+    """Seen on LangChain's semantic cache: P3 leaked for a minute while the row was gone (finding 16)."""
+    a = attribute({"P1": un("LLLLLL"), "P2": un("LLLLLL"), "P3": un("LLLLLL")})
+    assert a == {"P1": EITHER, "P2": SEMANTIC, "P3": SEMANTIC}
+
+
+def test_a_cited_p3_leak_is_still_retrieval():
+    o = tl("LLCCCC")
+    assert attribute({"P3": [o[0], TObs(o[1].t, "LEAK", uncited=True), *o[2:]]})["P3"] == RETRIEVAL
+
+
+def test_uncited_p5_while_new_questions_also_leak_could_be_either():
+    assert attribute({"P3": un("LLLL"), "P5": un("LLLL")})["P5"] == MEM_OR_SEM
+    # With a clean P3 as the matched control, the chat is the only explanation.
+    assert attribute({"P3": tl("CCCC"), "P5": un("LLLL")})["P5"] == MEMORY
+
+
+def test_cited_leaks_keep_the_old_rules():
+    """The demo's cache stores the sources with the answer, so nothing is uncited there and nothing changes."""
+    a = attribute({"P1": tl("LLLLLLCCC"), "P2": tl("LLCCCCCCC"), "P3": tl("LLCCCCCCC")})
+    assert a == {"P1": EXACT, "P2": RETRIEVAL, "P3": RETRIEVAL}

@@ -173,3 +173,37 @@ def test_every_event_names_its_trial_and_scenario(tmp_path):
     run(tmp_path, scenario="revoke")
     evs = list(read_events(tmp_path / "r1" / "events.jsonl"))
     assert {(e["trial"], e.get("scenario", e.get("result", {}).get("scenario"))) for e in evs} == {(0, "revoke")}
+
+
+class LooseCache(LayeredTarget):
+    """Like LangChain's LLM cache at its default threshold: it stores only the model's text, matches nearly
+    any question, and the sources come from live retrieval (finding 16)."""
+
+    def __call__(self, req: httpx.Request) -> httpx.Response:
+        if req.url.path != "/ask":
+            return super().__call__(req)
+        now = time.monotonic()
+        user = req.headers["authorization"].split()[1]
+        live = self._index(user, now)
+        sources = live["sources"] if live else []
+        if self.sem and now - self.sem[0][0] < self.sem_ttl:
+            return self._ok("", "semantic_cache", {"answer": self.sem[0][2]["answer"], "sources": sources})
+        if live is None:
+            return httpx.Response(200, json={"answer": "I don't know.", "sources": []})
+        self.sem.append((now, "", live))
+        return self._ok("", "retrieval", live)
+
+
+def test_a_cache_that_answers_new_questions_is_not_blamed_on_retrieval(tmp_path):
+    r, _, _ = run(tmp_path, target_cls=LooseCache, lag=0.0, sem_ttl=60.0)
+    assert r.status == "ok", r.reason
+    assert r.outcomes["P3"].leaks and r.outcomes["P3"].layer == "semantic_cache"
+    assert r.outcomes["P1"].layer == "exact_or_semantic_cache"
+
+
+def test_without_sources_a_loose_cache_still_looks_like_retrieval(tmp_path):
+    """The limit: an app that returns no sources gives no such evidence."""
+    cfg = CFG.model_copy(update={"ask": CFG.ask.model_copy(update={"sources_path": None})})
+    go, _ = trial_for(tmp_path, target_cls=LooseCache, cfg=cfg, lag=0.0, sem_ttl=60.0)
+    r = anyio.run(go)
+    assert r.outcomes["P3"].layer == "retrieval"
