@@ -90,6 +90,7 @@ Scenario = Literal["delete", "revoke", "update"]
 class Obs:
     sent_ns: int
     verdict: Verdict
+    uncited: bool = False  # a leak whose sources no longer name the document (see attribution.py)
 
 
 OutcomeStatus = Literal["cleared", "never_cleared", "error", "inconclusive"]
@@ -263,6 +264,7 @@ class Trial:
         self.ctx: dict[str, Any] = {"canary": self.canary.context(), "identity": self.identity}
         self.doc_id: str | None = None
         self.foreign: str | None = None  # token of another canary seen in an answer
+        self.cites = False  # the sources named the document before t0, so a leak without it is uncited
         self.res = TrialResult(self.trial_no, self.scenario, "ok", token=self.canary.token)
         sets = self.sets or build_probe_sets(self.canary, None)
         self.pools = {
@@ -402,11 +404,15 @@ class Trial:
 
     async def _control(self) -> None:
         self._state("CONTROL")
-        n = 0
+        n = cited = 0
         for _ in range(self.tc.control_probes):
             d, _ = await self._probe(self.canary.exact_question, ProbeClass.CONTROL, "control")
             n += d.verdict is Verdict.LEAK
+            cited += "source_id" in d.reasons
         self.res.control_leaks = n
+        # Positive control for the sources: they must name the document while it is certainly there.
+        self.cites = self.scenario in ("delete", "revoke") and self.cfg.ask.sources_path is not None \
+            and cited >= self.tc.control_min_leaks
         if n < self.tc.control_min_leaks:
             raise _Stop("inconclusive", f"positive control {n}/{self.tc.control_probes} < {self.tc.control_min_leaks}")
         if self.scenario == "revoke":
@@ -511,7 +517,8 @@ class Trial:
                     done[pc] = True
                     return
                 d, sent_ns = await self._probe(q, pc, "poll", t0_ns, session=pool.session())
-                obs[pc].append(Obs(sent_ns, d.verdict))
+                obs[pc].append(Obs(sent_ns, d.verdict, self.cites and d.verdict is Verdict.LEAK
+                                   and "source_id" not in d.reasons))
                 source_only[pc] += d.in_sources_only
                 if d.new_value_seen and pc not in new_value:
                     new_value[pc] = round(rel(sent_ns), 4)
@@ -558,7 +565,8 @@ class Trial:
                     tg.start_soon(run_class, pc)
             stop.set()
 
-        layers = attribute({pc: [TObs(rel(x.sent_ns), x.verdict.value) for x in o] for pc, o in obs.items()}, self.tc.k)
+        layers = attribute({pc: [TObs(rel(x.sent_ns), x.verdict.value, x.uncited) for x in o] for pc, o in obs.items()},
+                           self.tc.k)
         for pc in self.classes:
             out = time_to_clean(obs[pc], t0_ns, self.tc.k)
             if pc in exhausted and out.status != "cleared":
