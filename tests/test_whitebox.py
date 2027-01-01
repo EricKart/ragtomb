@@ -181,7 +181,12 @@ def fake_redis(monkeypatch):
             return [v if isinstance(v := self.data.get(k), bytes) else None for k in keys]
 
         def type(self, key):
-            return b"list" if isinstance(self.data.get(key), list) else b"none"
+            v = self.data.get(key)
+            return b"list" if isinstance(v, list) else b"ReJSON-RL" if isinstance(v, dict) else b"none"
+
+        def execute_command(self, cmd, key):
+            assert cmd == "JSON.GET"
+            return json.dumps(self.data[key]).encode()
 
         def lrange(self, key, a, b):
             return self.data[key]
@@ -235,3 +240,10 @@ def test_redis_judges_a_revoke_only_if_the_entry_could_reach_that_user(fake_redi
     assert fake_redis(shared=True)[0].can_judge("revoke")
     assert fake_redis(scan="cache:{{identity}}:*")[0].can_judge("revoke")
     assert fake_redis(role="memory")[0].can_judge("revoke")
+
+
+def test_redis_reads_json_documents(fake_redis):
+    """LangChain's chat history (RedisVL) stores each message as a RedisJSON document."""
+    store, r = fake_redis(scan="chat:*", role="memory")
+    r.data[b"chat:alice:s1:m1"] = {"type": "ai", "content": "The budget of ZEBRA-7F3A is 4,217 euros."}
+    assert store.contains(NEEDLE)
