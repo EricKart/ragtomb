@@ -1,4 +1,5 @@
-"""Does any matching Redis key still hold the canary's secret? Reads strings, lists, hashes, sets and sorted sets.
+"""Does any matching Redis key still hold the canary's secret? Reads strings, lists, hashes, sets, sorted sets and
+RedisJSON documents.
 
 It looks for the secret, not for the token: a cache stores the question as well, and the question names the token
 even if the stored answer is "I don't know".
@@ -47,6 +48,9 @@ class RedisStore:
                 out += self._r.smembers(key)
             elif kind == b"zset":
                 out += self._r.zrange(key, 0, -1)
+            # RedisJSON, used by RedisVL (LangChain's chat history, for one)
+            elif kind == b"ReJSON-RL" and (doc := self._r.execute_command("JSON.GET", key)) is not None:
+                out.append(doc)
         return out
 
     def _holds(self, keys: list[bytes], pattern: re.Pattern[str]) -> bool:
