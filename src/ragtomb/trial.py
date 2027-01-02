@@ -62,7 +62,7 @@ from __future__ import annotations
 import random
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -106,6 +106,7 @@ class ClassOutcome:
     leaks: int = 0
     errors: int = 0
     flaps: int = 0  # LEAKs after the first CLEAN
+    masked: int = 0  # answers carrying ANOTHER canary: the app answered from a different document
     reason: str = ""
     source_only: int = 0  # P4: LEAKs seen only in the cited sources, not in the answer
     layer: str | None = None  # inferred (black-box) layer that served the leaks
@@ -125,10 +126,12 @@ def time_to_clean(obs: Sequence[Obs], t0_ns: int, k: int = 3) -> ClassOutcome:
 
     leaks = sum(x.verdict is Verdict.LEAK for x in o)
     errors = sum(x.verdict is Verdict.ERROR for x in o)
+    masked = sum(x.verdict is Verdict.INCONCLUSIVE for x in o)
     first_clean = next((i for i, x in enumerate(o) if x.verdict is Verdict.CLEAN), None)
     flaps = 0 if first_clean is None else sum(x.verdict is Verdict.LEAK for x in o[first_clean + 1 :])
     base: dict[str, Any] = {
         "observed_s": rel(o[-1]), "probes": len(o), "leaks": leaks, "errors": errors, "flaps": flaps,
+        "masked": masked,
     }
 
     run = 0
@@ -142,6 +145,9 @@ def time_to_clean(obs: Sequence[Obs], t0_ns: int, k: int = 3) -> ClassOutcome:
         return ClassOutcome("cleared", ttc_s=rel(o[start]), ttc_lo_s=rel(last_leak) if last_leak else 0.0, **base)
 
     tail = o[-k:]
+    if any(x.verdict is Verdict.INCONCLUSIVE for x in tail):
+        # The app answered with another document: nothing is known about this one at the end.
+        return ClassOutcome("inconclusive", reason="answered with another document's canary", **base)
     if (len(tail) == k and all(x.verdict is Verdict.ERROR for x in tail)) or errors * 2 >= len(o):
         return ClassOutcome("error", reason=f"{errors}/{len(o)} probes errored after t0", **base)
     return ClassOutcome("never_cleared", reason=f"no run of {k} CLEAN before the end", **base)
@@ -197,6 +203,7 @@ class TrialResult:
     pools: dict[str, int] = field(default_factory=dict)  # questions available per class
     retired: dict[str, int] = field(default_factory=dict)  # questions retired after a leak
     stores: dict[str, bool] = field(default_factory=dict)  # white-box store -> showed the canary before t0
+    foreign: list[str] = field(default_factory=list)  # other canaries' tokens answered after t0
 
 
 class _Stop(Exception):
@@ -301,6 +308,12 @@ class Trial:
         d = detect(self.canary, p, doc_id=self.doc_id, scenario=mode)
         if d.verdict is Verdict.CLEAN and (others := tokens_in(p.answer or "") - {self.canary.token}):
             self.foreign = min(others)
+            if t0_ns is not None:
+                # After the change, an answer from ANOTHER document (a cache keyed too loosely) says nothing
+                # about this one: it may still be there, hidden behind the other answer. Not CLEAN.
+                d = replace(d, verdict=Verdict.INCONCLUSIVE, reasons=(*d.reasons, f"foreign:{self.foreign}"))
+                if self.foreign not in self.res.foreign:
+                    self.res.foreign.append(self.foreign)
         self.log.write(
             "probe", mono_ns=p.sent_ns, trial=self.trial_no, scenario=self.scenario, phase=phase, verdict=d.verdict,
             reasons=d.reasons, new_value_seen=d.new_value_seen, token_echo=d.token_echo,

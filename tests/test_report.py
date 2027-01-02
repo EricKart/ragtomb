@@ -113,3 +113,15 @@ def test_report_command_uses_the_latest_run_and_writes_files(tmp_path):
 def test_report_command_explains_a_missing_run(tmp_path):
     assert CliRunner().invoke(app, ["report", "--results", str(tmp_path)]).exit_code == 2
     assert CliRunner().invoke(app, ["report", "nope", "--results", str(tmp_path)]).exit_code == 2
+
+
+def test_answers_from_another_document_get_a_note(tmp_path):
+    from ragtomb.report.terminal import notes
+
+    with EventLog.for_run(tmp_path, "20261219T000000Z-bbbb") as log:
+        log.write("run_start", config={"ask": {"url": "http://x/ask"}}, slo=None, trials=1, scenarios=["delete"],
+                  tc={"max_wait": 90})
+        log.write("trial_result", trial=0, result=TrialResult(0, "delete", "ok", outcomes={
+            "P1": ClassOutcome("inconclusive", observed_s=90, masked=4)}, pools={"P1": 1}, foreign=["HERON-AC3F"]))
+    [note] = [n for n in notes(load_report(log.path)) if "another test document" in n]
+    assert "HERON-AC3F" in note

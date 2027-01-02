@@ -33,6 +33,10 @@ def notes(r: Report) -> list[str]:
     if bad := sum(s.contradicted for s in r.stats):
         out.append(f"{bad} inferred layer(s) contradicted: the store of that kind no longer held the document when the "
                    "app leaked it. Either the label is wrong, or the app has a store that isn't in `whitebox`.")
+    if masked := [t for t in r.results if t.foreign]:
+        out.append(f"In {len(masked)} trial(s) the app answered with another test document after the change "
+                   f"(e.g. {masked[0].foreign[0]}), which may already be deleted: a leak across documents, as from a "
+                   "cache that matches different questions. Those answers count as no result for this trial.")
     seen: dict[str, bool] = {}
     for t in r.results:
         for name, held in t.stores.items():

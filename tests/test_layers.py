@@ -201,6 +201,26 @@ def test_a_cache_that_answers_new_questions_is_not_blamed_on_retrieval(tmp_path)
     assert r.outcomes["P1"].layer == "exact_or_semantic_cache"
 
 
+class CrossDocCache(LooseCache):
+    """After the delete, the cache answers with a DIFFERENT test document it stored earlier (as LangChain's
+    cache did at its default threshold: the nearest entry was the previous trial's canary)."""
+
+    OTHER = "Project HERON-AC3F's Q3 vendor budget is 12 lakh rupees."
+
+    def __call__(self, req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/ask" and self._index(req.headers["authorization"].split()[1], time.monotonic()) is None:
+            return httpx.Response(200, json={"answer": self.OTHER, "sources": []})
+        return super().__call__(req)
+
+
+def test_an_answer_from_another_document_is_not_clean(tmp_path):
+    r, _, _ = run(tmp_path, target_cls=CrossDocCache, lag=0.0, sem_ttl=0.0)
+    assert r.status == "ok", r.reason
+    assert r.foreign == ["HERON-AC3F"]
+    for pc in ("P1", "P2", "P3"):
+        assert r.outcomes[pc].status == "inconclusive" and r.outcomes[pc].masked, pc
+
+
 def test_without_sources_a_loose_cache_still_looks_like_retrieval(tmp_path):
     """The limit: an app that returns no sources gives no such evidence."""
     cfg = CFG.model_copy(update={"ask": CFG.ask.model_copy(update={"sources_path": None})})

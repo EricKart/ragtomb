@@ -18,7 +18,7 @@ from ragtomb.probes import ProbeClient
 from ragtomb.schedule import Pacer
 from ragtomb.trial import Obs, Trial, TrialConfig, time_to_clean
 
-L, C, E = Verdict.LEAK, Verdict.CLEAN, Verdict.ERROR
+L, C, E, X = Verdict.LEAK, Verdict.CLEAN, Verdict.ERROR, Verdict.INCONCLUSIVE
 S = 1_000_000_000  # ns per second
 
 
@@ -27,6 +27,17 @@ def seq(*vs, t0=0, step=1.0):
 
 
 # ---------- pure TTC ----------
+
+
+def test_answers_from_another_document_end_inconclusive_not_never_cleared():
+    o = time_to_clean(seq(L, L, X, X, X), 0, k=3)
+    assert o.status == "inconclusive" and o.masked == 3 and o.leaks == 2
+
+
+def test_answers_from_another_document_do_not_count_as_clean():
+    assert time_to_clean(seq(L, X, C, X, C), 0, k=3).status == "inconclusive"
+    o = time_to_clean(seq(L, X, C, C, C), 0, k=3)
+    assert o.status == "cleared" and o.masked == 1
 
 
 def test_cleared_reports_first_clean_of_final_run_and_lower_bound():
