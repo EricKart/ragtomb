@@ -45,7 +45,7 @@ def notes(r: Report) -> list[str]:
         out.append(f"{name} never showed a test document before the change, so it was not used. If the app does use "
                    "it, check its settings under `whitebox`.")
     if cut := sum(s.cut_short for s in r.stats):
-        out.append(f"{cut} result(s) ran out of questions while still leaking: counted as 'longer than' that moment.")
+        out.append(f"{cut} result(s) ran out of questions, or ended on answers from another document, after leaking: counted as 'longer than' that moment.")
     if any(s.p95_is_slowest and s.leaked for s in r.stats):
         out.append("With fewer than 20 measured trials, p95 is the slowest trial.")
     if any(t.caches_misses for t in r.results):
