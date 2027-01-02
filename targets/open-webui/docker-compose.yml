@@ -1,0 +1,54 @@
+# Open WebUI with the stand-in model, and a client that does what the web page does. Localhost only.
+#   docker compose --env-file profiles/default.env up -d --build --wait
+#   docker compose down -v
+name: ragtomb-open-webui
+
+services:
+  llm:
+    build: ./llm
+    image: ragtomb-target-owui-llm:local
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 30s
+      start_period: 60s
+      start_interval: 2s
+      retries: 3
+
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:v0.14.3
+    depends_on: { llm: { condition: service_healthy } }
+    environment:
+      WEBUI_SECRET_KEY: ragtomb-local-only
+      ENABLE_OLLAMA_API: "false"
+      OPENAI_API_BASE_URL: http://llm:8000/v1
+      OPENAI_API_KEY: not-used
+      # Privacy: no usage pings from the stack.
+      ANONYMIZED_TELEMETRY: "false"
+      SCARF_NO_ANALYTICS: "true"
+      DO_NOT_TRACK: "true"
+    ports: ["127.0.0.1:${OWUI_PORT:-3104}:8080"]
+    volumes: [owui-data:/app/backend/data]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
+      interval: 30s
+      start_period: 300s
+      start_interval: 2s
+      retries: 3
+
+  app:
+    build: ./client
+    image: ragtomb-target-owui-client:local
+    depends_on: { open-webui: { condition: service_healthy } }
+    environment:
+      OWUI_URL: http://open-webui:8080
+      MODEL: stand-in
+    ports: ["127.0.0.1:${APP_PORT:-8104}:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 30s
+      start_period: 180s
+      start_interval: 2s
+      retries: 3
+
+volumes:
+  owui-data:
