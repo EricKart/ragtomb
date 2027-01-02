@@ -9,8 +9,9 @@ Each folder is a small RAG app built on one real library, with a `docker-compose
 | `langchain-pgvector-redis/` | LangChain, PGVectorStore, RedisSemanticCache, Redis chat history | 8101 | default, strict, clear-on-write, ttl60, no-cache |
 | `llamaindex-qdrant/` | LlamaIndex IngestionPipeline with a docstore, syncing a folder into Qdrant | 8102 | default (upserts), upserts-and-delete |
 | `gptcache/` | GPTCache `init_similar_cache()` in front of a store where changes apply at once | 8103 | default, strict, key-by-user |
+| `open-webui/` | Open WebUI 0.14.3 as shipped, knowledge bases shared per user, driven through its API by a client that acts like its web page | 8104 | default |
 
-All three use the same stand-in for the language model: see [stand_in_llm.md](stand_in_llm.md).
+All of them use the same stand-in for the language model: see [stand_in_llm.md](stand_in_llm.md).
 
 Run one setting:
 
