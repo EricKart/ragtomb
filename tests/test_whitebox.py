@@ -247,3 +247,61 @@ def test_redis_reads_json_documents(fake_redis):
     store, r = fake_redis(scan="chat:*", role="memory")
     r.data[b"chat:alice:s1:m1"] = {"type": "ai", "content": "The budget of ZEBRA-7F3A is 4,217 euros."}
     assert store.contains(NEEDLE)
+
+
+@pytest.fixture
+def fake_qdrant(monkeypatch):
+    pytest.importorskip("qdrant_client")
+    from types import SimpleNamespace
+
+    from ragtomb.adapters import qdrant as mod
+
+    class Q:
+        points: list = []  # noqa: RUF012  (payloads)
+        filters: list = []  # noqa: RUF012
+
+        def __init__(self, **kw):
+            pass
+
+        def scroll(self, collection, scroll_filter, limit, with_payload, with_vectors):
+            Q.filters.append({c.key: c.match.value for c in scroll_filter.must})
+            hits = [p for p in Q.points if all(
+                v in p[k] if isinstance(p.get(k), list) else p.get(k) == v for k, v in Q.filters[-1].items())]
+            return [SimpleNamespace(payload=p) for p in hits], None
+
+        def close(self):
+            pass
+
+    Q.points, Q.filters = [], []
+    monkeypatch.setattr(mod, "QdrantClient", Q)
+
+    def make(**kw):
+        cfg = {"url": "http://q", "collection": "docs", "match": {"file_name": "{{doc_id}}.txt"}, **kw}
+        return mod.QdrantStore("qdrant", parse("qdrant", cfg)), Q
+
+    return make
+
+
+def test_qdrant_finds_the_point_by_its_payload(fake_qdrant):
+    store, q = fake_qdrant()
+    q.points = [{"file_name": "d1.txt", "acl": ["alice", "bob"]}]
+    assert store.contains(NEEDLE) and q.filters[-1] == {"file_name": "d1.txt"}
+    q.points = []
+    assert not store.contains(NEEDLE)
+
+
+def test_qdrant_judges_a_revoke_by_who_may_read_the_point(fake_qdrant):
+    store, q = fake_qdrant(readable="acl")
+    q.points = [{"file_name": "d1.txt", "acl": ["bob"]}]
+    revoke = Needle("revoke", "d1", "alice", "4,217")
+    assert not store.contains(revoke) and q.filters[-1] == {"file_name": "d1.txt", "acl": "alice"}
+    assert not fake_qdrant()[0].can_judge("revoke")
+
+
+def test_qdrant_judges_an_update_by_the_old_number(fake_qdrant):
+    store, q = fake_qdrant(text="_node_content")
+    q.points = [{"file_name": "d1.txt", "_node_content": '{"text": "The cap is 4,217."}'}]
+    update = Needle("update", "d1", "alice", "4,217")
+    assert store.contains(update)
+    q.points[0]["_node_content"] = '{"text": "The cap is 5,090."}'
+    assert not store.contains(update)
