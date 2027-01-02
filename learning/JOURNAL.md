@@ -171,11 +171,21 @@ A new search found more related work than the original 17 repos. Details in [07]
 - *Left for week 5:* a Qdrant adapter, together with the LlamaIndex + Qdrant setup.
 - Tests: 266 → 299.
 
+## 1–2 Jan 2027 · Week 5: real stacks
+
+- **Three test stacks** in `targets/` ([16](16-real-stacks-and-leaks-across-documents.md)): LangChain with pgvector and a Redis semantic cache, LlamaIndex syncing a folder into Qdrant, and GPTCache. Versions are pinned, and every stack has its default setting plus the documented alternatives. All of them use a stand-in model that only repeats its prompt, so any secret in an answer came from a layer, not from the model.
+- **Measured before any run:** on the prompts LangChain really builds, questions about two *different* projects are 0.05–0.10 apart. The default cache distance is 0.2, so almost any two questions count as the same.
+- **Finding 16, leaks that name no source:** LangChain's cache stores only the text, and the sources come from live retrieval. If the sources named the document before the change but a leaking answer doesn't, retrieval didn't supply it. P3 leaks like that point to `semantic_cache`, and P5 says `memory_or_semantic_cache` unless P3 was seen clean.
+- **Adapters:** Qdrant added; Redis now reads JSON documents too.
+- **Docker Desktop overloaded and stopped** during the first LangChain runs. Health checks every 1–2 s were part of the load. *Decision:* slow health checks (every 30 s, fast only while starting), one setting at a time, and a guard that waits while Docker is slow. The first results were kept as drafts, not published.
+- **Finding 17, the app answered with a different document:** after trial 0 on LangChain's default cache, every trial looked clean at 0.00 s. The raw answers showed why: questions about ZEBRA got OTTER's secret, and OTTER had been deleted a trial earlier. The cache matched the new prompt to the nearest stored one. ragtomb had scored these answers CLEAN because they didn't contain ZEBRA's canary. *Decision:* after t0, an answer carrying another canary is `INCONCLUSIVE` (masked). A class that ends masked is "inconclusive", not "never cleared", and the report flags the leak across documents. *Why:* an answer about something else says nothing about this document, and it's a worse leak than the one being measured. The three LangChain settings already measured were set aside and everything restarted on the fixed code.
+- Tests: 299 → 313, plus 7 opt-in.
+
 ---
 
 ## Where we are vs the whole project
 
-| Part | Status (19 Dec) |
+| Part | Status (2 Jan) |
 |---|---|
 | Design doc, demo stack, week 1 check | ✅ done |
 | Config, CLI shell, canary, hooks, probes, events, `check` | ✅ done (~1,070 lines of code, 36 tests) |
@@ -191,8 +201,11 @@ A new search found more related work than the original 17 repos. Details in [07]
 | Apps that cache "I don't know" | ✅ done |
 | HTML, JSON and JUnit reports, SLO exit codes | ✅ done |
 | `ragtomb demo` | ✅ done, about a minute |
-| White-box adapters (Postgres, Redis) | ✅ done; Qdrant in week 5 |
+| White-box adapters (Postgres, Redis, Qdrant) | ✅ done |
 | GitHub Action, and CI on the demo app | ✅ done |
-| Run 4 real stacks, findings post, README, PyPI | ⬜ week 5 |
+| Answers from another document (finding 17) | ✅ done |
+| Three real stacks built (LangChain, LlamaIndex, GPTCache) | ✅ done; measurements running |
+| Open WebUI stack | ⬜ week 5 |
+| Findings post, README, PyPI, licence | ⬜ week 5 |
 
-Weeks 1–4 are done. Left: week 5 (four real stacks, the findings post, PyPI).
+Weeks 1–4 are done. Week 5 is in progress: three stacks are being measured, then Open WebUI, the findings post and PyPI.
