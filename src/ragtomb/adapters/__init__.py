@@ -2,13 +2,15 @@
 
 They confirm or contradict an inferred layer. They never decide whether an answer is a leak.
 
-Config (`whitebox:`), one entry per store. The name picks the adapter by how it starts, `pgvector...` or `redis...`:
+Config (`whitebox:`), one entry per store. The name picks the adapter by how it starts: `pgvector...`, `redis...` or `qdrant...`:
 
     pgvector:         { dsn: ..., table: chunks, match: "doc_id = %(doc_id)s", text: text,
                         readable: "%(identity)s = ANY(acl)" }
     pgvector_replica: { ... }
     redis_cache:      { url: ..., scan: "cache:*" }
     redis_memory:     { url: ..., scan: "mem:*", role: memory }
+    qdrant:           { url: ..., collection: docs, match: { file_name: "{{doc_id}}.txt" },
+                        text: _node_content, readable: acl }
 
 Both adapters only read. They need `ragtomb[whitebox]`.
 """
@@ -70,12 +72,25 @@ class RedisConfig(BaseModel):
     max_keys: int = 5000  # give up beyond this, instead of slowing down a big Redis
 
 
-def parse(name: str, raw: Mapping[str, Any]) -> PgvectorConfig | RedisConfig:
+class QdrantConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    url: str
+    collection: str
+    match: dict[str, str]  # payload field -> value; {{doc_id}} and {{identity}} are filled in
+    text: str | None = None  # payload field holding the chunk text: needed to judge an update
+    readable: str | None = None  # payload field listing who may read the point: needed to judge a revoke
+    api_key: str | None = None
+    role: Role = "retrieval"
+
+
+def parse(name: str, raw: Mapping[str, Any]) -> PgvectorConfig | RedisConfig | QdrantConfig:
     if name.startswith("pgvector"):
         return PgvectorConfig.model_validate(raw)
     if name.startswith("redis"):
         return RedisConfig.model_validate(raw)
-    raise ValueError(f"whitebox.{name}: the name must start with 'pgvector' or 'redis'")
+    if name.startswith("qdrant"):
+        return QdrantConfig.model_validate(raw)
+    raise ValueError(f"whitebox.{name}: the name must start with 'pgvector', 'redis' or 'qdrant'")
 
 
 def open_stores(whitebox: Mapping[str, Mapping[str, Any]]) -> list[Store]:
@@ -88,6 +103,10 @@ def open_stores(whitebox: Mapping[str, Mapping[str, Any]]) -> list[Store]:
                 from .pgvector import PgvectorStore
 
                 out.append(PgvectorStore(name, c))
+            elif isinstance(c, QdrantConfig):
+                from .qdrant import QdrantStore
+
+                out.append(QdrantStore(name, c))
             else:
                 from .redis import RedisStore
 
