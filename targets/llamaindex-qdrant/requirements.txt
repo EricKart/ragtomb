@@ -1,0 +1,8 @@
+# Exact versions, so anyone can rebuild the stack these results came from.
+llama-index-core==0.14.26
+llama-index-vector-stores-qdrant==0.11.0
+llama-index-embeddings-fastembed==0.8.0
+qdrant-client==1.21.0
+fastembed==0.10.1
+fastapi==0.128.0
+uvicorn==0.40.0

@@ -1,0 +1,35 @@
+# LangChain + pgvector + Redis semantic cache, on localhost only.
+#   docker compose --env-file profiles/default.env up -d --build --wait
+#   docker compose down -v
+name: ragtomb-langchain
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.1-pg17
+    environment: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: rag }
+    ports: ["127.0.0.1:${PG_PORT:-5541}:5432"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d rag"], interval: 30s, start_period: 120s, start_interval: 1s, retries: 3 }
+
+  redis:
+    image: redis:8.4.0   # Redis 8 includes the search module the semantic cache needs
+    ports: ["127.0.0.1:${REDIS_PORT:-6391}:6379"]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 30s, start_period: 120s, start_interval: 1s, retries: 3 }
+
+  app:
+    build: .
+    image: ragtomb-target-langchain:local
+    environment:
+      PG_URL: postgresql+psycopg://postgres:postgres@postgres:5432/rag
+      REDIS_URL: redis://redis:6379
+      CACHE: ${CACHE:-semantic}
+      CACHE_DISTANCE: ${CACHE_DISTANCE:-0.2}
+      CACHE_TTL: ${CACHE_TTL:-}
+      CLEAR_CACHE_ON_WRITE: ${CLEAR_CACHE_ON_WRITE:-0}
+    ports: ["127.0.0.1:${APP_PORT:-8101}:8000"]
+    depends_on: { postgres: { condition: service_healthy }, redis: { condition: service_healthy } }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 30s
+      start_period: 180s
+      start_interval: 2s
+      retries: 3
