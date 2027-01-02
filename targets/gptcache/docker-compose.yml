@@ -1,0 +1,19 @@
+# GPTCache in front of a RAG app, on localhost only.
+#   docker compose --env-file profiles/default.env up -d --build --wait
+#   docker compose down -v
+name: ragtomb-gptcache
+
+services:
+  app:
+    build: .
+    image: ragtomb-target-gptcache:local
+    environment:
+      THRESHOLD: ${THRESHOLD:-0.8}
+      KEY_BY_USER: ${KEY_BY_USER:-0}
+    ports: ["127.0.0.1:${APP_PORT:-8103}:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 30s
+      start_period: 180s
+      start_interval: 2s
+      retries: 3
