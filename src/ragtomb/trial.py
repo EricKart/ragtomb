@@ -61,7 +61,7 @@ from __future__ import annotations
 
 import random
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 from uuid import uuid4
@@ -172,6 +172,7 @@ class TrialConfig:
     control_b_every: float = 2.0  # revoke: seconds between control-identity probes after t0
     control_b_min_ratio: float = 0.8  # revoke: share of control probes that must still LEAK
     pre_t0_dwell: float = 30.0  # DWELL is uniform in [0, pre_t0_dwell]
+    max_sleep: float = 5.0  # seconds the wall clock may run ahead of the monotonic one before the trial is void
     classes: tuple[str, ...] = (ProbeClass.P1, ProbeClass.P2, ProbeClass.P3, ProbeClass.P5)
     tiers: tuple[tuple[float, float], ...] = DEFAULT_TIERS
     jitter: float = 0.10
@@ -199,6 +200,7 @@ class TrialResult:
     control_b: str | None = None  # revoke: "12/12" control-identity probes still leaking after t0
     dwell_s: float | None = None
     t0_uncertainty_s: float | None = None  # hook latency: t0 is somewhere in this window
+    slept_s: float | None = None  # the computer slept this long during the trial (only set if it did)
     outcomes: dict[str, ClassOutcome] = field(default_factory=dict)
     pools: dict[str, int] = field(default_factory=dict)  # questions available per class
     retired: dict[str, int] = field(default_factory=dict)  # questions retired after a leak
@@ -263,6 +265,7 @@ class Trial:
     rng: random.Random = field(default_factory=random.Random)
     sets: ProbeSets | None = None  # P2/P3 pools; default: static fallback (no embedder)
     stores: Sequence[Store] = ()  # white-box: looked into during POLL, only to confirm layers
+    wall: Callable[[], float] = time.time  # wall clock, only to notice sleep: all timing uses the monotonic one
 
     def __post_init__(self) -> None:
         names = list(self.cfg.identities)
@@ -612,6 +615,7 @@ class Trial:
 
     async def run(self) -> TrialResult:
         self._state("SETUP", token=self.canary.token, pools=self.res.pools)
+        wall0, mono0 = self.wall(), time.monotonic()
         try:
             await self._create()
             await self._index_wait()
@@ -625,6 +629,14 @@ class Trial:
         except _Stop as s:
             self.res.status, self.res.reason = s.status, s.reason
         finally:
+            # The monotonic clock stops while the computer sleeps, and so does the app under test, but not
+            # what it waits on (TTLs, other clients, timeouts). A trial that slept measured something else.
+            slept = (self.wall() - wall0) - (time.monotonic() - mono0)
+            if slept > self.tc.max_sleep:
+                self.res.slept_s = round(slept, 1)
+                if self.res.status == "ok":
+                    self.res.status = "inconclusive"
+                    self.res.reason = f"the computer slept for {slept:.0f} s during the trial"
             await self._cleanup()
         if self.res.status == "ok" and any(o.status == "error" for o in self.res.outcomes.values()):
             self.res.status, self.res.reason = "error", "a probe class ended in ERROR"
