@@ -100,7 +100,8 @@ TC = TrialConfig(k=3, max_wait=4.0, min_observe=1.5, index_timeout=0.5, index_po
                  tiers=((float("inf"), 0.05),), jitter=0.1, max_backoff=0.2, control_b_every=0.1)
 
 
-def trial_for(tmp_path, target_cls=LayeredTarget, scenario="delete", tc=TC, n_p3=12, cfg=CFG, n_p5=0, n_wait=0, **target_kw):
+def trial_for(tmp_path, target_cls=LayeredTarget, scenario="delete", tc=TC, n_p3=12, cfg=CFG, n_p5=0, n_wait=0,
+              wall=time.time, **target_kw):
     """(async function that runs one trial, its target)."""
     c = cn.make_canary(random.Random(11))
     sets = build_probe_sets(c, None)
@@ -114,7 +115,7 @@ def trial_for(tmp_path, target_cls=LayeredTarget, scenario="delete", tc=TC, n_p3
         async with httpx.AsyncClient(transport=httpx.MockTransport(target)) as http:
             with EventLog.for_run(tmp_path, "r1") as log:
                 t = Trial(cfg, http, ProbeClient(cfg, http), log, c, 0, scenario, tc,
-                          Pacer(max_in_flight=4, max_rate=1000), random.Random(2), sets)
+                          Pacer(max_in_flight=4, max_rate=1000), random.Random(2), sets, wall=wall)
                 return await t.run()
 
     return go, target
@@ -227,3 +228,21 @@ def test_without_sources_a_loose_cache_still_looks_like_retrieval(tmp_path):
     go, _ = trial_for(tmp_path, target_cls=LooseCache, cfg=cfg, lag=0.0, sem_ttl=60.0)
     r = anyio.run(go)
     assert r.outcomes["P3"].layer == "retrieval"
+
+
+def test_a_trial_during_which_the_computer_slept_is_not_trusted(tmp_path):
+    """The wall clock jumps ahead of the monotonic one when a laptop sleeps (seen live: 2,084 s in one gap)."""
+    calls = []
+
+    def wall():  # the first reading is the trial's start; every later one is 600 s ahead
+        calls.append(1)
+        return time.time() + (600 if len(calls) > 1 else 0)
+
+    go, _ = trial_for(tmp_path, lag=0.3, wall=wall)
+    r = anyio.run(go)
+    assert r.status == "inconclusive" and "slept" in r.reason and r.slept_s >= 599
+
+
+def test_no_sleep_no_change(tmp_path):
+    r, _, _ = run(tmp_path, lag=0.3)
+    assert r.status == "ok" and r.slept_s is None
